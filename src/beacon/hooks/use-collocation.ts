@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { collocationService } from "@/services/collocation.service"
-import type { Averaging, SessionCreateInput, SessionStatus, SessionUpdateInput } from "@/types/collocation.types"
+import type { Averaging, ReferenceMonitorParams, SessionCreateInput, SessionStatus, SessionUpdateInput } from "@/types/collocation.types"
 
 const root = (group: string) => ["collocation", group] as const
 
@@ -62,7 +62,7 @@ export function useCollocationCandidates(group: string, params: { search?: strin
   })
 }
 
-export function useReferenceMonitors(group: string, params: { site_id?: string; latitude?: number; longitude?: number; device_ids?: string[]; radius_km?: number; search?: string }, enabled = true) {
+export function useReferenceMonitors(group: string, params: ReferenceMonitorParams, enabled = true) {
   return useQuery({
     queryKey: collocationKeys.references(group, params),
     queryFn: () => collocationService.getReferenceMonitors(group, params),

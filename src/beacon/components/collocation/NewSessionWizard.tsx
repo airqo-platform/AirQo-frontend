@@ -3,12 +3,14 @@
 import React, { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AqArrowLeft } from "@airqo/icons-react"
+import { AqArrowLeft, AqCheck, AqChevronSelectorVertical } from "@airqo/icons-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToneBadge } from "@/components/collocation/CollocationBadges"
@@ -27,7 +29,7 @@ import {
 import { ROUTES } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
 import { CollocationApiError } from "@/services/collocation.service"
-import type { CandidateDevice, SessionCreateInput } from "@/types/collocation.types"
+import type { CandidateDevice, ReferenceMonitor, SessionCreateInput } from "@/types/collocation.types"
 
 const STEPS = [
   { id: "basics", label: "Basics" },
@@ -56,6 +58,8 @@ export function NewSessionWizard({ group }: { group: string }) {
   const [averaging, setAveraging] = useState<"24h" | "1h">("24h")
   const [excludeBadDays, setExcludeBadDays] = useState(true)
   const [primaryRef, setPrimaryRef] = useState<string | null>(null)
+  const [refInfo, setRefInfo] = useState<Record<string, ReferenceMonitor>>({})
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [deviceInfo, setDeviceInfo] = useState<Record<string, CandidateDevice>>({})
   const [busyOverride, setBusyOverride] = useState(false)
 
@@ -70,6 +74,16 @@ export function NewSessionWizard({ group }: { group: string }) {
     return { radius_km: 10 }
   }, [state.latitude, state.longitude, state.siteId, state.deviceIds])
   const references = useReferenceMonitors(group, refParams, step === "reference" || step === "review")
+  // Every reference the organisation can use that reported in the last 7 days, nearest first, for
+  // devices that were beside one further than the nearby search reaches.
+  const allReferences = useReferenceMonitors(group, { ...refParams, scope: "all", with_data: true, limit: 100 }, step === "reference")
+  const nearby = references.data?.monitors ?? []
+  const withData = allReferences.data?.monitors ?? []
+  const nearbyIds = new Set(nearby.map((m) => m.device_id))
+  const pickedFromList = state.referenceIds
+    .filter((id) => !nearbyIds.has(id))
+    .map((id) => refInfo[id] || withData.find((m) => m.device_id === id))
+    .filter((m): m is ReferenceMonitor => Boolean(m))
   const errors = validateWizard(state)
   const stepIndex = STEPS.findIndex((s) => s.id === step)
   const blocking = step === "review" ? [] : (errors as Record<string, string[]>)[step] ?? []
@@ -83,7 +97,9 @@ export function NewSessionWizard({ group }: { group: string }) {
       deviceIds: s.deviceIds.includes(device.device_id) ? s.deviceIds.filter((d) => d !== device.device_id) : [...s.deviceIds, device.device_id],
     }))
   }
-  const toggleReference = (id: string) => {
+  const toggleReference = (monitor: ReferenceMonitor) => {
+    const id = monitor.device_id
+    setRefInfo((m) => ({ ...m, [id]: monitor }))
     setState((s) => {
       const has = s.referenceIds.includes(id)
       const next = has ? s.referenceIds.filter((r) => r !== id) : [...s.referenceIds, id].slice(0, 3)
@@ -343,41 +359,82 @@ export function NewSessionWizard({ group }: { group: string }) {
                 and public ones. Choose none to compare the devices only with each other.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {references.isLoading && <p className="text-sm text-muted-foreground">Looking for reference monitors…</p>}
-              {references.data && references.data.monitors.length === 0 && (
-                <p className="text-sm text-muted-foreground">No reference monitors within 10 km{references.data.origin ? "" : " (set a location to search nearby)"}.</p>
-              )}
-              <div className="divide-y rounded-lg border">
-                {(references.data?.monitors ?? []).map((m) => {
-                  const checked = state.referenceIds.includes(m.device_id)
-                  const far = m.distance_m !== null && m.distance_m > NEAR_REFERENCE_METERS
-                  const stale = isStale(m.last_reading_at)
-                  return (
-                    <label key={m.device_id} className="flex cursor-pointer items-start gap-3 px-3 py-3 hover:bg-muted/50">
-                      <Checkbox checked={checked} onCheckedChange={() => toggleReference(m.device_id)} aria-label={`Use ${m.device_name}`} className="mt-1" />
-                      <span className="min-w-0 flex-1 space-y-1">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium">{m.device_name}</span>
-                          <ToneBadge tone={m.access === "own" ? "info" : "muted"}>{m.access === "own" ? "Yours" : "Public"}</ToneBadge>
-                          {checked && primaryRef === m.device_id && state.referenceIds.length > 1 && <ToneBadge tone="good">Primary</ToneBadge>}
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          {m.site?.name || "Unknown site"} · {distanceLabel(m.distance_m)} · data for {pct(m.completeness_7d)} of the last 7 days
-                        </span>
-                        {(far || stale) && (
-                          <span className="flex flex-wrap gap-1">
-                            {far && <ToneBadge tone="warn">More than {NEAR_REFERENCE_METERS} m away: accuracy will be shown for information</ToneBadge>}
-                            {stale && <ToneBadge tone="bad">No data for over 2 days</ToneBadge>}
-                          </span>
-                        )}
+            <CardContent className="space-y-6">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Within 10 km</p>
+                {references.isLoading && <p className="text-sm text-muted-foreground">Looking for reference monitors…</p>}
+                {references.data && nearby.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {references.data.origin
+                      ? "None within 10 km. If one was beside the devices, choose it from the list below."
+                      : "Set a location to search nearby, or choose one from the list below."}
+                  </p>
+                )}
+                {nearby.length > 0 && (
+                  <div className="divide-y rounded-lg border">
+                    {nearby.map((m) => (
+                      <MonitorRow key={m.device_id} monitor={m} checked={state.referenceIds.includes(m.device_id)}
+                        primary={primaryRef === m.device_id} several={state.referenceIds.length > 1}
+                        onToggle={() => toggleReference(m)} onMakePrimary={() => setPrimaryRef(m.device_id)} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">All reference monitors with data</p>
+                  <p className="text-sm text-muted-foreground">Yours and public ones that reported in the last 7 days, nearest first.</p>
+                </div>
+                <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+                  <PopoverTrigger asChild>
+                    <Button type="button" variant="outline" role="combobox" aria-expanded={pickerOpen} className="w-full justify-between font-normal">
+                      <span className="truncate">
+                        {allReferences.isLoading
+                          ? "Loading reference monitors…"
+                          : `Choose from ${withData.length} reference monitor${withData.length === 1 ? "" : "s"} with data`}
                       </span>
-                      {checked && state.referenceIds.length > 1 && primaryRef !== m.device_id && (
-                        <Button type="button" variant="ghost" size="sm" onClick={(e) => { e.preventDefault(); setPrimaryRef(m.device_id) }}>Make primary</Button>
-                      )}
-                    </label>
-                  )
-                })}
+                      <AqChevronSelectorVertical className="h-4 w-4 shrink-0 opacity-60" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+                    <Command>
+                      <CommandInput placeholder="Search by name or site" />
+                      <CommandList className="max-h-80">
+                        <CommandEmpty>No reference monitor with data matches.</CommandEmpty>
+                        {([["Yours", withData.filter((m) => m.access === "own")], ["Public", withData.filter((m) => m.access !== "own")]] as const).map(([heading, list]) =>
+                          list.length > 0 && (
+                            <CommandGroup key={heading} heading={heading}>
+                              {list.map((m) => {
+                                const checked = state.referenceIds.includes(m.device_id)
+                                return (
+                                  <CommandItem key={m.device_id} value={`${m.device_name} ${m.site?.name ?? ""} ${m.device_id}`}
+                                    disabled={!checked && state.referenceIds.length >= 3} onSelect={() => toggleReference(m)} className="items-start">
+                                    <AqCheck className={cn("mt-0.5", checked ? "opacity-100" : "opacity-0")} />
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block font-medium">{m.device_name}</span>
+                                      <span className="block text-xs text-muted-foreground">
+                                        {m.site?.name || "Unknown site"} · {distanceLabel(m.distance_m)} · data for {pct(m.completeness_7d)} of the last 7 days
+                                      </span>
+                                    </span>
+                                  </CommandItem>
+                                )
+                              })}
+                            </CommandGroup>
+                          ))}
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+                {pickedFromList.length > 0 && (
+                  <div className="divide-y rounded-lg border">
+                    {pickedFromList.map((m) => (
+                      <MonitorRow key={m.device_id} monitor={m} checked primary={primaryRef === m.device_id} several={state.referenceIds.length > 1}
+                        onToggle={() => toggleReference(m)} onMakePrimary={() => setPrimaryRef(m.device_id)} />
+                    ))}
+                  </div>
+                )}
+                {state.referenceIds.length >= 3 && <p className="text-xs text-muted-foreground">Up to 3 reference monitors per session.</p>}
               </div>
             </CardContent>
           </>
@@ -394,7 +451,7 @@ export function NewSessionWizard({ group }: { group: string }) {
                 <div><dt className="text-muted-foreground">Name</dt><dd className="font-medium">{state.name}</dd></div>
                 <div><dt className="text-muted-foreground">Devices</dt><dd className="font-medium">{state.allDevices ? "All of the organisation's devices" : `${state.deviceIds.length} chosen`}</dd></div>
                 <div><dt className="text-muted-foreground">Together</dt><dd className="font-medium">{state.sameLocation ? "Yes" : "No"}</dd></div>
-                <div><dt className="text-muted-foreground">Reference</dt><dd className="font-medium">{state.referenceIds.length ? `${state.referenceIds.length} monitor(s)` : "None"}</dd></div>
+                <div><dt className="text-muted-foreground">Reference</dt><dd className="font-medium">{state.referenceIds.length ? state.referenceIds.map((id) => refInfo[id]?.device_name || id).join(", ") : "None"}</dd></div>
               </dl>
               <div className="space-y-2">
                 <p className="text-sm font-medium">What each device will be judged on</p>
@@ -460,5 +517,42 @@ export function NewSessionWizard({ group }: { group: string }) {
         </div>
       </Card>
     </div>
+  )
+}
+
+/** A reference monitor to tick: its name, whose it is, its site, distance and recent data. */
+function MonitorRow({ monitor: m, checked, primary, several, onToggle, onMakePrimary }: {
+  monitor: ReferenceMonitor
+  checked: boolean
+  primary: boolean
+  several: boolean
+  onToggle: () => void
+  onMakePrimary: () => void
+}) {
+  const far = m.distance_m !== null && m.distance_m > NEAR_REFERENCE_METERS
+  const stale = isStale(m.last_reading_at)
+  return (
+    <label className="flex cursor-pointer items-start gap-3 px-3 py-3 hover:bg-muted/50">
+      <Checkbox checked={checked} onCheckedChange={onToggle} aria-label={`Use ${m.device_name}`} className="mt-1" />
+      <span className="min-w-0 flex-1 space-y-1">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{m.device_name}</span>
+          <ToneBadge tone={m.access === "own" ? "info" : "muted"}>{m.access === "own" ? "Yours" : "Public"}</ToneBadge>
+          {checked && primary && several && <ToneBadge tone="good">Primary</ToneBadge>}
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          {m.site?.name || "Unknown site"} · {distanceLabel(m.distance_m)} · data for {pct(m.completeness_7d)} of the last 7 days
+        </span>
+        {(far || stale) && (
+          <span className="flex flex-wrap gap-1">
+            {far && <ToneBadge tone="warn">More than {NEAR_REFERENCE_METERS} m away: accuracy will be shown for information</ToneBadge>}
+            {stale && <ToneBadge tone="bad">No data for over 2 days</ToneBadge>}
+          </span>
+        )}
+      </span>
+      {checked && several && !primary && (
+        <Button type="button" variant="ghost" size="sm" onClick={(e) => { e.preventDefault(); onMakePrimary() }}>Make primary</Button>
+      )}
+    </label>
   )
 }

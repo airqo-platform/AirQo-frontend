@@ -7,6 +7,7 @@ import type {
   ListMeta,
   Options,
   ReferenceMonitorList,
+  ReferenceMonitorParams,
   SessionCreateInput,
   SessionDetail,
   SessionDiagnosis,
@@ -144,7 +145,7 @@ export const collocationService = {
   getCandidates: (group: string, params: { search?: string; network?: string; category?: string; cohort_id?: string; session_id?: string; skip?: number; limit?: number } = {}) =>
     request<{ devices: CandidateDevice[]; meta: ListMeta }>("GET", "/sessions/candidates", group, undefined, params, "Couldn't load devices"),
 
-  getReferenceMonitors: (group: string, params: { latitude?: number; longitude?: number; site_id?: string; device_ids?: string[]; radius_km?: number; limit?: number; search?: string } = {}) =>
+  getReferenceMonitors: (group: string, params: ReferenceMonitorParams = {}) =>
     request<ReferenceMonitorList & { message: string }>("GET", "/reference-monitors", group, undefined, params, "Couldn't load reference monitors"),
 
   getTargetDefaults: (group: string) =>

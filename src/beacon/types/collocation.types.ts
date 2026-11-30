@@ -357,7 +357,23 @@ export interface ReferenceMonitor {
 export interface ReferenceMonitorList {
   origin: { latitude: number; longitude: number; source: "point" | "site" | "devices"; site_id?: string } | null
   radius_km: number
+  scope?: "near" | "all"
+  with_data?: boolean
   monitors: ReferenceMonitor[]
+}
+
+export interface ReferenceMonitorParams {
+  latitude?: number
+  longitude?: number
+  site_id?: string
+  device_ids?: string[]
+  radius_km?: number
+  limit?: number
+  search?: string
+  /** near: within radius_km of the origin; all: every one, nearest first. */
+  scope?: "near" | "all"
+  /** Only monitors with a plausible reading in the last 7 days. */
+  with_data?: boolean
 }
 
 export interface CandidateDevice {

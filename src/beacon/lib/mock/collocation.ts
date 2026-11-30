@@ -461,9 +461,9 @@ export function registerCollocationRoutes(api: MockRouter) {
         distance_m: origin ? distanceM(origin.latitude, origin.longitude, m.latitude, m.longitude) : null,
         default_time_offset_hours: 0, last_reading_at: iso(hourFloor(Date.now() - 2 * HOUR)), completeness_7d: 96.4, status_ok_rate_7d: null,
       }))
-      .filter((m) => m.distance_m === null || m.distance_m <= radius * 1000)
+      .filter((m) => q.get("scope") === "all" || m.distance_m === null || m.distance_m <= radius * 1000)
       .sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0))
-    return ok({ origin, radius_km: radius, monitors })
+    return ok({ origin, radius_km: radius, scope: q.get("scope") || "near", with_data: q.get("with_data") === "true", monitors })
   })
 
   api.get("/collocation/sessions/candidates", (request) => {
