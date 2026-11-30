@@ -1,5 +1,5 @@
 import { DEMO_GROUPS, DEMO_USER } from "./identity"
-import { DAY, HOUR, devicesForGroup, findDevice, findGroup, noise, seeded, type DemoDevice } from "./fleet"
+import { DAY, HOUR, devicesForGroup, findDevice, findGroup, findSite, noise, seeded, type DemoDevice } from "./fleet"
 import type { MockRequest, MockResult, MockRouter } from "./router"
 
 /**
@@ -261,8 +261,10 @@ function analyse(s: MockSession) {
       const level = pairs.reduce((s, [a, b]) => s + (a + b) / 2, 0) / Math.max(1, pairs.length)
       const within = pairs.filter(([a, b]) => Math.abs(a - b) <= Math.max(5, 0.2 * Math.abs((a + b) / 2))).length / Math.max(1, pairs.length)
       intra = { paired_count: pairs.length, correlation: fit?.r ?? null, mean_abs_error: round(mae), p95_abs_error: null, bias: null, relative_error: round(mae / Math.max(1, level), 4), within_tolerance_rate: round(within, 4) }
-      const ok = (intra.correlation ?? 0) >= 0.65 && intra.relative_error <= 0.35
-      reasons.push(reason("intra_sensor_r", "intra_sensor", ok ? "pass" : "fail", `Sensor 1 vs sensor 2 correlation ${intra.correlation} ${ok ? "meets" : "is below"} the target of 0.65.`, "correlation", intra.correlation, 0.65))
+      const rOk = (intra.correlation ?? 0) >= 0.65
+      const errOk = intra.relative_error <= 0.35
+      reasons.push(reason("intra_sensor_r", "intra_sensor", rOk ? "pass" : "fail", `Sensor 1 vs sensor 2 correlation ${intra.correlation} ${rOk ? "meets" : "is below"} the target of 0.65.`, "correlation", intra.correlation, 0.65))
+      reasons.push(reason("intra_sensor_error", "intra_sensor", errOk ? "pass" : "fail", `Sensor 1 vs sensor 2 relative error ${intra.relative_error} ${errOk ? "is within" : "is above"} the limit of 0.35.`, "relative_error", intra.relative_error, 0.35))
     }
     let peer = null
     if (peers) {
@@ -351,10 +353,13 @@ function analyse(s: MockSession) {
 function refInfo(s: MockSession, group: { grp_title: string }, isSystem: boolean) {
   return s.refs.map((r) => {
     const m = REFERENCE_MONITORS.find((x) => x._id === r.device_id)!
-    const origin = s.location?.latitude != null && s.location?.longitude != null ? s.location : null
+    const site = findSite(s.location?.site_id)
+    const origin = s.location?.latitude != null && s.location?.longitude != null
+      ? { latitude: s.location.latitude, longitude: s.location.longitude }
+      : site ? { latitude: site.latitude, longitude: site.longitude } : null
     return {
       device_id: m._id, device_name: m.name, network: m.network, access: referenceAccess(group, isSystem, m) || "public",
-      is_primary: r.is_primary, distance_m: origin ? distanceM(origin.latitude!, origin.longitude!, m.latitude, m.longitude) : null,
+      is_primary: r.is_primary, distance_m: origin ? distanceM(origin.latitude, origin.longitude, m.latitude, m.longitude) : null,
       time_offset_hours: r.time_offset_hours, eligible: Boolean(referenceAccess(group, isSystem, m)),
     }
   })
@@ -443,7 +448,9 @@ export function registerCollocationRoutes(api: MockRouter) {
     const ids = (q.get("device_ids") || "").split(",").filter(Boolean)
     const chosen = ids.map((id) => findDevice(id)).filter((d): d is DemoDevice => Boolean(d))
     let origin: { latitude: number; longitude: number; source: string } | null = null
+    const site = findSite(q.get("site_id"))
     if (lat !== null && lon !== null) origin = { latitude: lat, longitude: lon, source: "point" }
+    else if (site) origin = { latitude: site.latitude, longitude: site.longitude, source: "site" }
     else if (chosen.length) origin = { latitude: chosen.reduce((s, d) => s + d.latitude, 0) / chosen.length, longitude: chosen.reduce((s, d) => s + d.longitude, 0) / chosen.length, source: "devices" }
     const radius = Number(q.get("radius_km") || 10)
     const monitors = REFERENCE_MONITORS.map((m) => ({ m, access: referenceAccess(ctx.group, ctx.isSystem, m) }))

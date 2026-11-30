@@ -261,3 +261,11 @@ export function sessionPeriod(start: string | null, end: string | null, ended: s
   const stop = ended || end
   return stop ? `${f(start)} – ${f(stop)}` : `${f(start)} – open`
 }
+
+/** A finding's title as Beacon shows it: "aq_1 (sensor) fault: …" reads "Sensor fault: …". */
+export function causeTitleFor(title: string): string {
+  const match = /^\S+ \(([^)]+)\) (.+)$/.exec(title.trim())
+  if (!match) return title
+  const [, kind, what] = match
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${what}`
+}

@@ -247,3 +247,15 @@ test("mock: results, series and the refresh limit", async () => {
   assert.equal(again.status, 429)
   assert.ok(Number(again.headers.get("Retry-After")) > 0)
 })
+
+test("the PDF report builds from a session's report data", async () => {
+  const { buildCollocationReportPdf } = await import("@/lib/reports/collocation-report-pdf")
+  const { causeTitleFor } = await import("@/lib/collocation")
+  const report = (await call("GET", "sessions/col-1/report", manager)).body.report
+  const pdf = buildCollocationReportPdf(report, new Date("2026-11-30T12:00:00Z"))
+  assert.ok(pdf.getNumberOfPages() >= 1)
+  const bytes = pdf.output("arraybuffer")
+  assert.ok(bytes.byteLength > 2000)
+  assert.equal(causeTitleFor("aq_1 (sensor) fault: sensor 2 reads unlike the others"), "Sensor fault: sensor 2 reads unlike the others")
+  assert.equal(causeTitleFor("plain title"), "plain title")
+})
