@@ -519,16 +519,19 @@ export function registerCollocationRoutes(api: MockRouter) {
     const unavailable = refIds.filter((id) => { const m = REFERENCE_MONITORS.find((x) => x._id === id); return !m || !referenceAccess(ctx.group, ctx.isSystem, m) })
     if (unavailable.length) return { status: 422, body: { success: false, detail: { message: "These reference monitors aren't available to this organisation.", not_available: unavailable } } }
     const running = body.start_now !== false
-    const busy = running ? ids.map((id) => ({ id, s: busyOf(id) })).filter((x) => x.s) : []
+    const pastPeriod = running && body.end_at && Date.parse(body.end_at) <= Date.now()
+    const busy = running && !pastPeriod ? ids.map((id) => ({ id, s: busyOf(id) })).filter((x) => x.s) : []
     if (busy.length && !body.skip_busy)
       return { status: 409, body: { success: false, detail: { message: "Some devices are already running in another collocation session.", busy: busy.map((b) => ({ device_id: b.id, session_id: b.s!.id, session_name: b.s!.name })) } } }
     const start = body.start_at || (running ? iso(Date.now()) : null)
+    // A period that has already ended is analysed and completed straight away.
+    const ended = running && body.end_at && Date.parse(body.end_at) <= Date.now()
     const s: MockSession = {
       id: `col-${Date.now().toString(36)}`, owner: ctx.group.grp_title, name, notes: body.notes || null,
-      status: running ? "running" : "draft", start_at: start, end_at: body.end_at || null, ended_at: null,
+      status: ended ? "completed" : running ? "running" : "draft", start_at: start, end_at: body.end_at || null, ended_at: ended ? body.end_at : null,
       same_location: body.same_location !== false, location: body.location ? { site_id: body.location.site_id ?? null, latitude: body.location.latitude ?? null, longitude: body.location.longitude ?? null, label: body.location.label ?? null } : null,
       timezone: body.timezone || "Africa/Kampala", targets: { ...TARGETS, ...(body.targets || {}) }, options: { ...OPTIONS, ...(body.options || {}) },
-      source: "session", members: ids.filter((id) => !busy.some((b) => b.id === id)).map((id) => ({ device_id: id, joined_at: start || iso(Date.now()), left_at: null, is_running: running })),
+      source: "session", members: ids.filter((id) => !busy.some((b) => b.id === id)).map((id) => ({ device_id: id, joined_at: start || iso(Date.now()), left_at: null, is_running: running && !ended })),
       refs: refIds.map((id, i) => ({ device_id: id, is_primary: (body.primary_reference_id || refIds[0]) === id || (!body.primary_reference_id && i === 0), time_offset_hours: body.reference_time_offsets?.[id] ?? 0 })),
       created_at: iso(Date.now()), created_by_name: DEMO_USER.firstName || "Demo user", refresh_expires_at: null, deleted: false,
     }

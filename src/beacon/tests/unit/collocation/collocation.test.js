@@ -259,3 +259,14 @@ test("the PDF report builds from a session's report data", async () => {
   assert.equal(causeTitleFor("aq_1 (sensor) fault: sensor 2 reads unlike the others"), "Sensor fault: sensor 2 reads unlike the others")
   assert.equal(causeTitleFor("plain title"), "plain title")
 })
+
+test("mock: a period that has already ended is analysed straight away and frees its devices", async () => {
+  const candidates = (await call("GET", "sessions/candidates", manager)).body.devices
+  const busy = candidates.find((d) => d.busy)
+  const start = new Date(Date.now() - 20 * 864e5).toISOString()
+  const end = new Date(Date.now() - 6 * 864e5).toISOString()
+  const created = await call("POST", "sessions", manager, { name: "Past fortnight", device_ids: [busy.device_id], start_at: start, end_at: end })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.session.status, "completed")
+  assert.ok(created.body.session.ended_at)
+})

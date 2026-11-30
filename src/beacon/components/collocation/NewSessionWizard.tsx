@@ -122,7 +122,11 @@ export function NewSessionWizard({ group }: { group: string }) {
     }
     try {
       const session = await create.mutateAsync(input)
-      toast({ title: startNow ? "Collocation started" : "Draft saved", description: startNow ? "Results appear after the next data sync." : "Start it when the devices are in place." })
+      if (session.status === "completed") {
+        toast({ title: "Past period added", description: "Its results are being worked out now; this takes a minute." })
+      } else {
+        toast({ title: startNow ? "Collocation started" : "Draft saved", description: startNow ? "Results appear after the next data sync." : "Start it when the devices are in place." })
+      }
       router.push(`${ROUTES.COLLOCATIONS}/${session.id}`)
     } catch (error) {
       if (error instanceof CollocationApiError && error.busy.length) {
@@ -139,6 +143,8 @@ export function NewSessionWizard({ group }: { group: string }) {
   }
 
   const anyDual = chosen.some((d) => d.sensor_layout === "dual")
+  // A backfilled period that has already ended is analysed and completed straight away.
+  const periodEnded = state.endMode === "date" && Boolean(state.endAt) && new Date(state.endAt as string) <= new Date()
   const deviceCount = state.allDevices ? candidates.data?.meta.total ?? deviceList.length : state.deviceIds.length
   const checks = applicableChecks({ sameLocation: state.sameLocation, hasReference: state.referenceIds.length > 0, deviceCount, anyDualSensor: anyDual || state.allDevices })
 
@@ -424,6 +430,9 @@ export function NewSessionWizard({ group }: { group: string }) {
                   Between devices: SD ≤ {defaults.data.targets.precision.sd_max} µg/m³ or CV ≤ {defaults.data.targets.precision.cv_max_pct}%. Data completeness ≥ {defaults.data.targets.completeness_min_pct}%.
                 </p>
               )}
+              {periodEnded && (
+                <ToneBadge tone="info">This period has already ended, so the session is analysed and completed straight away; its devices stay free.</ToneBadge>
+              )}
               {busyOverride && (
                 <ToneBadge tone="warn">Busy devices will be left out when you submit again</ToneBadge>
               )}
@@ -442,9 +451,9 @@ export function NewSessionWizard({ group }: { group: string }) {
             <Button type="button" disabled={blocking.length > 0} onClick={() => setStep(STEPS[stepIndex + 1].id)}>Continue</Button>
           ) : (
             <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={create.isPending} onClick={() => submit(false)}>Save as draft</Button>
+              {!periodEnded && <Button type="button" variant="outline" disabled={create.isPending} onClick={() => submit(false)}>Save as draft</Button>}
               <Button type="button" disabled={create.isPending || Object.values(errors).flat().length > 0} onClick={() => submit(true)}>
-                {create.isPending ? "Starting…" : state.startMode === "scheduled" ? "Schedule" : "Start collocation"}
+                {create.isPending ? "Starting…" : periodEnded ? "Analyse this period" : state.startMode === "scheduled" ? "Schedule" : "Start collocation"}
               </Button>
             </div>
           )}
