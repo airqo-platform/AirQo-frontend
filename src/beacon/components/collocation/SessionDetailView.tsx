@@ -23,11 +23,11 @@ import { ReasonDot, StatusBadge, ToneBadge, VerdictBadge, VerdictCounts } from "
 import { AgreementTab, DiagnosisTab, ReportTab } from "@/components/collocation/SessionAnalysisTabs"
 import { toast } from "@/hooks/use-toast"
 import { useCollocationActions, useCollocationCandidates, useCollocationSession } from "@/hooks/use-collocation"
-import { distanceLabel, fmt, pct, reasonsByGroup, sessionPeriod } from "@/lib/collocation"
+import { distanceLabel, fmt, pct, reasonTitle, reasonsByGroup, sessionPeriod, sessionWhy, verdictMeta, verdictReasons } from "@/lib/collocation"
 import { ROUTES } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
 import { CollocationApiError } from "@/services/collocation.service"
-import type { SessionDetail, SessionDevice } from "@/types/collocation.types"
+import type { Reason, SessionDetail, SessionDevice, Verdict, WhyCause } from "@/types/collocation.types"
 
 export function SessionDetailView({ group, id }: { group: string; id: string }) {
   const { data: session, isLoading, error } = useCollocationSession(group, id)
@@ -76,6 +76,7 @@ function SessionHeader({ group, session }: { group: string; session: SessionDeta
   const canManage = session.permissions.can_manage
   const primary = session.references.find((r) => r.is_primary) || session.references[0]
   const refreshing = session.refresh.state === "running"
+  const why = sessionWhy(session)
 
   const run = async (label: string, fn: () => Promise<unknown>, after?: () => void) => {
     try {
@@ -109,6 +110,7 @@ function SessionHeader({ group, session }: { group: string; session: SessionDeta
             {" · "}{session.same_location ? (session.location?.label || session.location?.name || "Devices together") : "Devices in different places"}
             {primary ? ` · Reference: ${primary.device_name} (${primary.access === "own" ? "yours" : "public"}, ${distanceLabel(primary.distance_m)})` : " · No reference monitor"}
           </p>
+          {why && <p className={cn("text-sm font-medium max-w-3xl", VERDICT_TEXT[session.result?.verdict || "insufficient_data"])}>{why.headline}</p>}
           {session.notes && <p className="text-sm text-foreground/80 max-w-3xl">{session.notes}</p>}
           <p className="text-xs text-muted-foreground">
             {session.result?.computed_at ? `Results worked out ${new Date(session.result.computed_at).toLocaleString()}` : "No results yet"}
@@ -221,6 +223,103 @@ function EditDialog({ group, session, onClose }: { group: string; session: Sessi
 
 // ── Overview ─────────────────────────────────────────────────────────────────
 
+const VERDICT_TEXT: Record<Verdict, string> = {
+  pass: "text-emerald-700 dark:text-emerald-400",
+  warn: "text-amber-700 dark:text-amber-400",
+  fail: "text-red-700 dark:text-red-400",
+  insufficient_data: "text-muted-foreground",
+}
+
+const VERDICT_BORDER: Record<Verdict, string> = {
+  pass: "border-emerald-200 dark:border-emerald-900",
+  warn: "border-amber-300 dark:border-amber-900",
+  fail: "border-red-300 dark:border-red-900",
+  insufficient_data: "border-border",
+}
+
+/** A check in a sentence: its title, its number against the target, then what it means. */
+function ReasonLine({ reason, brief = false }: { reason: Reason; brief?: boolean }) {
+  const problem = reason.status === "fail" || reason.status === "warn" || reason.status === "na"
+  if (!reason.title && !reason.short) {
+    return <li className="flex gap-2 text-sm"><ReasonDot status={reason.status} /><span>{reason.message}</span></li>
+  }
+  return (
+    <li className="flex gap-2 text-sm">
+      <ReasonDot status={reason.status} />
+      <span>
+        <span className={cn(problem && "font-medium")}>{reasonTitle(reason)}</span>
+        {reason.short && <span className="text-muted-foreground tabular-nums"> · {reason.short}</span>}
+        {(problem || !brief) && <span className="block text-muted-foreground">{reason.message}</span>}
+      </span>
+    </li>
+  )
+}
+
+// Causes whose devices can differ in direction ("reads higher" or "reads lower"), so each device's own title adds something.
+const DIRECTIONAL_CAUSES = new Set(["offset_from_peers", "reference_slope", "reference_intercept"])
+
+function CauseBlock({ cause, total, tone }: { cause: WhyCause; total: number; tone: "bad" | "warn" | "muted" }) {
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className={cn("font-medium", tone === "bad" && "text-red-700 dark:text-red-400", tone === "warn" && "text-amber-700 dark:text-amber-400")}>{cause.title}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">{cause.count} of {total} device{total === 1 ? "" : "s"}</p>
+      </div>
+      <p className="text-sm text-muted-foreground">{cause.meaning}</p>
+      <ul className="divide-y rounded-md border bg-muted/20">
+        {cause.devices.map((d) => (
+          <li key={d.device_id} className="px-3 py-1.5 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="font-medium">{d.device_name}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{d.short}</span>
+            </div>
+            {d.title && DIRECTIONAL_CAUSES.has(cause.key) && <p className="text-xs text-muted-foreground">{d.title}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm"><span className="text-muted-foreground">What to check: </span>{cause.action}</p>
+    </div>
+  )
+}
+
+function WhyCard({ session, onOpenDevices }: { session: SessionDetail; onOpenDevices: () => void }) {
+  const why = sessionWhy(session)
+  const verdict = session.result?.verdict
+  if (!why || !verdict || verdict === "pass") return null
+  const total = session.devices.filter((d) => d.result).length
+  const heading = verdict === "fail" ? "Why it failed" : verdict === "warn" ? "Why there are warnings" : "What's missing"
+  const all: { label: string; causes: WhyCause[]; tone: "bad" | "warn" | "muted" }[] = [
+    { label: verdict === "fail" ? "What failed" : "Devices that failed", causes: why.causes, tone: "bad" },
+    { label: "Close to a limit", causes: verdict === "warn" ? why.warnings : [], tone: "warn" },
+    { label: "Couldn't be checked", causes: why.not_checked, tone: "muted" },
+  ]
+  const sections = all.filter((section) => section.causes.length > 0)
+  return (
+    <Card className={cn("border-2", VERDICT_BORDER[verdict])}>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{heading}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {why.session_reasons.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">The group</p>
+            <ul className="mt-1 space-y-1.5">{why.session_reasons.map((r) => <ReasonLine key={r.code} reason={r} />)}</ul>
+          </div>
+        )}
+        {sections.map((section) => (
+          <div key={section.label} className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.label}</p>
+            <div className="grid gap-3 xl:grid-cols-2">
+              {section.causes.map((c) => <CauseBlock key={c.key} cause={c} total={total} tone={section.tone} />)}
+            </div>
+          </div>
+        ))}
+        <Button size="sm" variant="outline" onClick={onOpenDevices}>See every check, device by device</Button>
+      </CardContent>
+    </Card>
+  )
+}
+
 function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "good" | "warn" | "bad" }) {
   return (
     <Card>
@@ -262,6 +361,7 @@ function OverviewTab({ session, onOpenDevices }: { session: SessionDetail; onOpe
   }
   return (
     <div className="space-y-5">
+      <WhyCard session={session} onOpenDevices={onOpenDevices} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Devices" value={<VerdictCounts counts={session.verdict_counts} />} hint={<button className="underline" onClick={onOpenDevices}>See each device</button>} />
         <Stat label="Data completeness" value={pct(completeness)} hint={devices.length ? `Median; lowest ${pct(worstCompleteness)}` : undefined}
@@ -376,7 +476,10 @@ function DevicesTab({ group, session }: { group: string; session: SessionDetail 
                         {d.sensor_layout === "dual" ? "two PM sensors" : "one PM sensor"}{!d.is_active && " · left the session"}
                       </div>
                     </TableCell>
-                    <TableCell><VerdictBadge verdict={r?.verdict} /></TableCell>
+                    <TableCell className="max-w-[16rem]">
+                      <VerdictBadge verdict={r?.verdict} />
+                      <RowReasons reasons={verdictReasons(r?.reasons, r?.verdict)} verdict={r?.verdict} />
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{pct(r?.completeness?.pct ?? null)}</TableCell>
                     <TableCell className="text-right tabular-nums hidden md:table-cell">{fmt(r?.intra?.correlation)}</TableCell>
                     {session.same_location && <TableCell className="text-right tabular-nums hidden md:table-cell">{fmt(r?.peer?.r2)}</TableCell>}
@@ -418,6 +521,22 @@ function DevicesTab({ group, session }: { group: string; session: SessionDetail 
   )
 }
 
+function RowReasons({ reasons, verdict }: { reasons: Reason[]; verdict: Verdict | null | undefined }) {
+  if (!reasons.length || !verdict) return null
+  const shown = reasons.slice(0, 3)
+  return (
+    <ul className={cn("mt-1 space-y-0.5 text-xs", VERDICT_TEXT[verdict])} aria-label={`Why: ${verdictMeta(verdict).label}`}>
+      {shown.map((reason) => (
+        <li key={reason.code}>
+          {reasonTitle(reason)}
+          {reason.short && <span className="text-muted-foreground tabular-nums"> · {reason.short}</span>}
+        </li>
+      ))}
+      {reasons.length > shown.length && <li className="text-muted-foreground">and {reasons.length - shown.length} more</li>}
+    </ul>
+  )
+}
+
 function DeviceDetail({ device, sessionDate, onRemove }: { device: SessionDevice; sessionDate: string; onRemove?: () => void }) {
   const r = device.result
   if (!r) return <p className="text-sm text-muted-foreground">No results for this device yet.</p>
@@ -427,10 +546,8 @@ function DeviceDetail({ device, sessionDate, onRemove }: { device: SessionDevice
         {reasonsByGroup(r.reasons).map((g) => (
           <div key={g.group}>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.label}</p>
-            <ul className="mt-1 space-y-1">
-              {g.reasons.map((reason) => (
-                <li key={reason.code} className="flex gap-2 text-sm"><ReasonDot status={reason.status} /><span>{reason.message}</span></li>
-              ))}
+            <ul className="mt-1 space-y-1.5">
+              {g.reasons.map((reason) => <ReasonLine key={reason.code} reason={reason} brief />)}
             </ul>
           </div>
         ))}

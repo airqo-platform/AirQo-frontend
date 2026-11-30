@@ -1,12 +1,16 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { brandTitle } from "@/beacon.config"
-import { REASON_GROUP_LABELS, causeTitleFor, fmt, pct, sessionPeriod, verdictMeta } from "@/lib/collocation"
-import type { SessionDetail, SessionSeries } from "@/types/collocation.types"
+import { causeTitleFor, fmt, pct, reasonTitle, sessionPeriod, sessionWhy, verdictMeta } from "@/lib/collocation"
+import type { Reason, SessionDetail, SessionSeries } from "@/types/collocation.types"
 
 type Report = SessionDetail & { series_24h?: SessionSeries }
 
 const MARGIN = 14
+
+// The PDF's built-in font has no minus sign.
+const plain = (text: string) => text.replace(/\u2212/g, "-")
+const reasonText = (r: Reason) => plain(`${reasonTitle(r)}${r.short ? ` (${r.short})` : ""}: ${r.message}`)
 
 /** A collocation session as a PDF: summary, per-device results, findings and the targets used. */
 export function buildCollocationReportPdf(report: Report, generatedAt: Date = new Date()): jsPDF {
@@ -41,6 +45,8 @@ export function buildCollocationReportPdf(report: Report, generatedAt: Date = ne
   line(`Verdict: ${verdictMeta(result?.verdict).label}${result && !result.is_final ? " (provisional)" : ""} · ${report.device_count} devices · ` +
     `${report.same_location ? "devices together" : "devices in different places"} · averaging ${report.targets.averaging}`)
   if (report.location?.label || report.location?.name) line(`Location: ${report.location.label || report.location.name}`)
+  const why = sessionWhy(report)
+  if (why) line(plain(why.headline))
   y += 2
 
   heading("Summary")
@@ -75,12 +81,20 @@ export function buildCollocationReportPdf(report: Report, generatedAt: Date = ne
     }),
   )
 
+  if (why && (why.session_reasons.length || why.causes.length)) {
+    heading(result?.verdict === "fail" ? "Why the session failed" : "What to look at")
+    why.session_reasons.forEach((r) => line(reasonText(r)))
+    for (const c of why.causes) {
+      line(plain(`${c.title} (${c.count} of ${report.devices.length}): ${c.devices.map((d) => `${d.device_name} ${d.short}`).join("; ")}. ${c.meaning} What to check: ${c.action}`))
+    }
+  }
+
   const failing = report.devices.filter((d) => d.result && d.result.verdict !== "pass")
   if (failing.length) {
     heading("Why devices didn't pass")
     for (const d of failing) {
       const reasons = (d.result?.reasons || []).filter((r) => r.status === "fail" || r.status === "warn" || r.status === "na")
-      line(`${d.device_name}: ${reasons.map((r) => `${REASON_GROUP_LABELS[r.group] || r.group}: ${r.message}`).join(" ")}`)
+      line(`${d.device_name}: ${reasons.map(reasonText).join(" ")}`)
       for (const f of d.result?.findings || []) line(`   Likely cause (${f.confidence_percentage}%): ${causeTitleFor(f.title)}. ${f.recommended_action}`)
     }
   }

@@ -4,10 +4,13 @@ import type {
   DiagnosisDay,
   Reason,
   ReasonStatus,
+  SessionDetail,
   SessionDiagnosisDevice,
   SessionSeries,
   SessionStatus,
+  SessionWhy,
   Verdict,
+  WhyCause,
 } from "@/types/collocation.types"
 
 // Pure helpers for collocation sessions: labels, what a session will be judged on, wizard checks,
@@ -51,10 +54,12 @@ export const REASON_GROUP_LABELS: Record<string, string> = {
   reference: "Accuracy against the reference",
   precision: "Precision between devices",
   diagnosis: "Diagnosis",
+  devices: "Devices",
+  placement: "Device placement",
 }
 
 export function reasonsByGroup(reasons: Reason[]): { group: string; label: string; reasons: Reason[] }[] {
-  const order = ["completeness", "intra_sensor", "inter_device", "reference", "precision", "diagnosis"]
+  const order = ["completeness", "intra_sensor", "inter_device", "reference", "precision", "devices", "placement", "diagnosis"]
   const groups = new Map<string, Reason[]>()
   for (const reason of reasons) {
     const list = groups.get(reason.group) || []
@@ -65,6 +70,133 @@ export function reasonsByGroup(reasons: Reason[]): { group: string; label: strin
   return [...groups.entries()]
     .sort(([a], [b]) => rank(a) - rank(b))
     .map(([group, list]) => ({ group, label: REASON_GROUP_LABELS[group] || group, reasons: list }))
+}
+
+// ── Why a device or session got its verdict ─────────────────────────────────
+
+/** Checks that tell the same story share a cause. Mirrors the API's, for results worked out before it said why. */
+const CAUSES: { key: string; codes: string[]; title: string; meaning: string; action: string }[] = [
+  { key: "too_little_data", codes: ["completeness"], title: "Too little data",
+    meaning: "With too many missing hours there isn't enough data to judge a device fairly.",
+    action: "Check each device's power and network; the Diagnosis tab shows which days had outages." },
+  { key: "sensors_disagree", codes: ["intra_sensor_r", "intra_sensor_error", "intra_sensor_tolerance"],
+    title: "The two sensors inside a device disagree",
+    meaning: "A device's two PM sensors breathe the same air, so when they disagree at least one is faulty, dirty or blocked.",
+    action: "Clean or replace the PM sensor that reads unlike the others, then collocate the device again." },
+  { key: "not_following_peers", codes: ["inter_device_r2"], title: "Doesn't follow the other devices",
+    meaning: "Devices side by side should rise and fall together. A device that doesn't is sampling different air (it isn't at the same place, or sits near a local source) or is faulty.",
+    action: "Confirm each device is physically with the others, then check its inlet and sensors." },
+  { key: "offset_from_peers", codes: ["inter_device_bias"], title: "Reads above or below the other devices",
+    meaning: "It follows the other devices' ups and downs but at a different level, which usually points to calibration or a blocked inlet.",
+    action: "Check the inlet and flow, then apply a correction or recalibrate." },
+  { key: "not_following_reference", codes: ["reference_r2"], title: "Doesn't follow the reference",
+    meaning: "Its readings don't rise and fall with the reference monitor's, so they don't track the true level.",
+    action: "Check the device's placement next to the reference, its sensors and its clock." },
+  { key: "reference_slope", codes: ["reference_slope"], title: "Over- or under-reads as pollution rises",
+    meaning: "The size of its response to a change in pollution differs from the reference's.",
+    action: "Apply the suggested correction, or recalibrate against the reference." },
+  { key: "reference_intercept", codes: ["reference_intercept"], title: "Constant offset from the reference",
+    meaning: "It reads a fixed amount above or below the reference at every level.",
+    action: "Apply the suggested correction, or recalibrate against the reference." },
+  { key: "far_from_reference", codes: ["reference_error"], title: "Too far from the reference",
+    meaning: "Its readings are on average too far from the reference's, in µg/m³ and as a share of the level.",
+    action: "Apply the suggested correction, or recalibrate against the reference." },
+  { key: "not_enough_paired", codes: ["intra_sensor"], title: "Not enough readings from both sensors",
+    meaning: "The two sensors can't be compared without enough hours from both.",
+    action: "Check that both PM sensors report; one may be disconnected or dead." },
+  { key: "not_enough_overlap", codes: ["inter_device"], title: "Not enough overlap with the other devices",
+    meaning: "A device can only be compared with the others over hours they all reported.",
+    action: "Wait for more data, or check the devices' power and network." },
+  { key: "not_enough_reference", codes: ["reference"], title: "Not enough time alongside the reference",
+    meaning: "A device can only be judged against the reference over enough shared valid days.",
+    action: "Extend the session, or check the reference's own data." },
+]
+const CAUSE_OF = new Map(CAUSES.flatMap((c) => c.codes.map((code) => [code, c] as const)))
+const FALLBACK_TITLES: Record<string, string> = {
+  intra_sensor_r: "Its two sensors disagree",
+  intra_sensor_error: "Its two sensors read different levels",
+  intra_sensor_tolerance: "Its two sensors seldom agree",
+  precision: "Devices read too differently",
+}
+
+/** What a check's result means in a few words: "Too little data", "Doesn't follow the reference". */
+export function reasonTitle(reason: Reason): string {
+  if (reason.title) return reason.title
+  if (reason.status === "fail") return FALLBACK_TITLES[reason.code] || CAUSE_OF.get(reason.code)?.title || reason.message
+  if (reason.status === "na") return CAUSE_OF.get(reason.code)?.title || reason.message
+  return reason.label || REASON_GROUP_LABELS[reason.group] || reason.message
+}
+
+/** The checks behind a device's verdict: its failures, else its warnings, else what couldn't be checked. */
+export function verdictReasons(reasons: Reason[] | undefined, verdict: Verdict | null | undefined): Reason[] {
+  const list = reasons || []
+  const want: ReasonStatus | null = verdict === "fail" ? "fail" : verdict === "warn" ? "warn" : verdict === "insufficient_data" ? "na" : null
+  return want ? list.filter((r) => r.status === want) : []
+}
+
+function groupCauses(session: SessionDetail, status: ReasonStatus): WhyCause[] {
+  const grouped = new Map<string, WhyCause>()
+  for (const device of session.devices) {
+    const hits = new Map<string, Reason[]>()
+    for (const reason of device.result?.reasons || []) {
+      const cause = CAUSE_OF.get(reason.code)
+      if (!cause || reason.status !== status) continue
+      hits.set(cause.key, [...(hits.get(cause.key) || []), reason])
+    }
+    for (const [key, reasons] of hits) {
+      const cause = CAUSES.find((c) => c.key === key)!
+      const entry = grouped.get(key) || { key, title: cause.title, meaning: cause.meaning, action: cause.action, count: 0, devices: [] }
+      entry.devices.push({
+        device_id: device.device_id, device_name: device.device_name || device.device_id, title: reasonTitle(reasons[0]),
+        short: reasons.map((r) => r.short || r.message).join("; "), message: reasons.map((r) => r.message).join(" "),
+        codes: reasons.map((r) => r.code),
+      })
+      entry.count = entry.devices.length
+      grouped.set(key, entry)
+    }
+  }
+  const order = CAUSES.map((c) => c.key)
+  return [...grouped.values()].sort((a, b) => b.count - a.count || order.indexOf(a.key) - order.indexOf(b.key))
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+
+/** Why the session got its verdict: the API's account, or one rebuilt from the devices' reasons for older results. */
+export function sessionWhy(session: SessionDetail): SessionWhy | null {
+  const result = session.result
+  if (!result) return null
+  if (result.why) return result.why
+  const verdict = result.verdict
+  const total = session.devices.filter((d) => d.result).length
+  const causes = groupCauses(session, "fail")
+  const warnings = groupCauses(session, "warn")
+  const notChecked = groupCauses(session, "na")
+  const failed = session.devices.filter((d) => d.result?.verdict === "fail").length
+  const devices = (n: number) => plural(n, "device", "devices")
+  let headline: string
+  if (verdict === "fail") {
+    const parts: string[] = []
+    if (total && failed / total >= 0.25) parts.push(`${failed} of ${total} devices failed their checks (a quarter or more fails a session)`)
+    if (result.precision_status === "fail") parts.push("the devices read too differently from each other")
+    headline = parts.length ? `Failed because ${parts.join(" and ")}.` : "Failed."
+    if (causes.length) headline += ` Most common cause: ${causes[0].title.toLowerCase()} (${causes[0].count} of ${total} ${devices(total)}).`
+  } else if (verdict === "warn") {
+    headline = failed
+      ? `Passed with warnings: ${failed} of ${total} ${devices(total)} failed, fewer than the quarter that fails a session.`
+      : warnings.length
+        ? `Passed with warnings: ${warnings[0].count} of ${total} ${devices(total)} ${plural(warnings[0].count, "is", "are")} close to a limit (${warnings[0].title.toLowerCase()}).`
+        : "Passed with warnings."
+  } else if (verdict === "insufficient_data") {
+    headline = notChecked.length
+      ? `Not enough data to judge yet: ${notChecked[0].title.toLowerCase()} for ${notChecked[0].count} of ${total} ${devices(total)}.`
+      : "Not enough data to judge yet."
+  } else {
+    headline = "Passed: every device met its targets."
+  }
+  return {
+    verdict, headline, causes, warnings, not_checked: notChecked,
+    session_reasons: (result.session_reasons || []).filter((r) => r.status === "fail" || r.status === "warn" || r.status === "na"),
+  }
 }
 
 export interface CheckContext {

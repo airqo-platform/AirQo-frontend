@@ -56,12 +56,47 @@ export interface SessionListItem {
 
 export interface Reason {
   code: string
-  group: "completeness" | "intra_sensor" | "inter_device" | "reference" | "diagnosis" | "precision" | string
+  group: "completeness" | "intra_sensor" | "inter_device" | "reference" | "diagnosis" | "precision" | "devices" | "placement" | string
+  /** The check's name, e.g. "Data completeness". Missing on results worked out before reasons had titles. */
+  label?: string
+  /** What the result means, e.g. "Too little data" when it fails. */
+  title?: string
+  /** The number against its target, e.g. "66% of hours, needs 75%". */
+  short?: string
   metric: string | null
   value: number | number[] | null
   limit: number | number[] | null
   status: ReasonStatus
   message: string
+}
+
+/** Failing (or warning, or unchecked) checks grouped across devices into one cause. */
+export interface WhyCause {
+  key: string
+  title: string
+  meaning: string
+  action: string
+  count: number
+  devices: { device_id: string; device_name: string; title?: string; short: string; message: string; codes: string[] }[]
+}
+
+/** Why the session got its verdict. */
+export interface SessionWhy {
+  verdict: Verdict | null
+  headline: string
+  causes: WhyCause[]
+  warnings: WhyCause[]
+  not_checked: WhyCause[]
+  session_reasons: Reason[]
+}
+
+/** Where the devices are registered, when they're meant to be together. */
+export interface Placement {
+  apart: boolean
+  max_km: number
+  located: number
+  devices: number
+  sites: { site_id: string | null; site_name: string; latitude: number; longitude: number; devices: string[] }[]
 }
 
 export interface Completeness {
@@ -204,6 +239,8 @@ export interface SessionResult {
   precision: Precision | null
   precision_status: ReasonStatus | null
   session_reasons: Reason[]
+  why?: SessionWhy | null
+  placement?: Placement | null
   reference_health: ReferenceHealth | null
   group_correction: Correction | null
   median_valid_days: number | null

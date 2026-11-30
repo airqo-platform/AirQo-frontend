@@ -12,12 +12,15 @@ import {
   isStale,
   matrixColor,
   pct,
+  reasonTitle,
   reasonsByGroup,
   seriesToRows,
   seriesToScatter,
   sessionPeriod,
+  sessionWhy,
   validateWizard,
   verdictMeta,
+  verdictReasons,
 } from "@/lib/collocation"
 import { handleMockRequest } from "@/lib/mock"
 import { DEMO_GROUPS } from "@/lib/mock/identity"
@@ -269,4 +272,45 @@ test("mock: a period that has already ended is analysed straight away and frees 
   assert.equal(created.status, 201)
   assert.equal(created.body.session.status, "completed")
   assert.ok(created.body.session.ended_at)
+})
+
+test("reasons read as what they mean, even from older results", () => {
+  assert.equal(reasonTitle({ code: "completeness", group: "completeness", status: "fail", title: "Too little data", message: "m" }), "Too little data")
+  assert.equal(reasonTitle({ code: "inter_device_r2", group: "inter_device", status: "fail", message: "R² against the other devices 0.2." }), "Doesn't follow the other devices")
+  assert.equal(reasonTitle({ code: "intra_sensor_r", group: "intra_sensor", status: "fail", message: "m" }), "Its two sensors disagree")
+  assert.equal(reasonTitle({ code: "reference", group: "reference", status: "na", message: "m" }), "Not enough time alongside the reference")
+  assert.equal(reasonTitle({ code: "completeness", group: "completeness", status: "pass", message: "m" }), "Data completeness")
+  const reasons = [
+    { code: "completeness", group: "completeness", status: "fail", message: "a" },
+    { code: "intra_sensor_r", group: "intra_sensor", status: "warn", message: "b" },
+    { code: "reference", group: "reference", status: "na", message: "c" },
+  ]
+  assert.deepEqual(verdictReasons(reasons, "fail").map((r) => r.code), ["completeness"])
+  assert.deepEqual(verdictReasons(reasons, "warn").map((r) => r.code), ["intra_sensor_r"])
+  assert.deepEqual(verdictReasons(reasons, "insufficient_data").map((r) => r.code), ["reference"])
+  assert.deepEqual(verdictReasons(reasons, "pass"), [])
+})
+
+test("a session says why it failed, grouped by cause", () => {
+  const device = (id, reasons, verdict = "fail") => ({ device_id: id, device_name: id, result: { verdict, reasons } })
+  const peer = (r2) => ({ code: "inter_device_r2", group: "inter_device", status: r2 < 0.7 ? "fail" : "pass", short: `R² ${r2}, needs 0.7`, message: `R² ${r2}` })
+  const session = {
+    devices: [
+      device("g1", [peer(0.21), { code: "completeness", group: "completeness", status: "fail", short: "66% of hours, needs 75%", message: "m" }]),
+      device("g2", [peer(0.09)]),
+      device("g3", [peer(0.95)], "pass"),
+    ],
+    result: { verdict: "fail", precision_status: "pass", session_reasons: [{ code: "precision", status: "pass", message: "ok" }] },
+  }
+  const why = sessionWhy(session)
+  assert.match(why.headline, /^Failed because 2 of 3 devices failed their checks/)
+  assert.match(why.headline, /Most common cause: doesn't follow the other devices \(2 of 3 devices\)/)
+  assert.deepEqual(why.causes.map((c) => c.key), ["not_following_peers", "too_little_data"])
+  assert.deepEqual(why.causes[0].devices.map((d) => [d.device_name, d.short]), [["g1", "R² 0.21, needs 0.7"], ["g2", "R² 0.09, needs 0.7"]])
+  assert.deepEqual(why.session_reasons, [])
+
+  const fromApi = { headline: "From the API", causes: [], warnings: [], not_checked: [], session_reasons: [] }
+  assert.equal(sessionWhy({ ...session, result: { ...session.result, why: fromApi } }), fromApi)
+  assert.equal(sessionWhy({ devices: [], result: null }), null)
+  assert.equal(sessionWhy({ devices: [], result: { verdict: "pass", session_reasons: [] } }).headline, "Passed: every device met its targets.")
 })
