@@ -2,6 +2,7 @@ import type { ComponentType } from "react"
 import {
   AqActivityHeart,
   AqAirQlouds,
+  AqBeaker02,
   AqCpuChip01,
   AqFile02,
   AqHomeSmile,
@@ -110,6 +111,13 @@ const NETWORK_HEALTH_ITEM: NavItemConfig = {
   icon: AqActivityHeart,
 }
 
+const COLLOCATIONS_ITEM: NavItemConfig = {
+  id: "collocations",
+  label: "Collocation",
+  href: ROUTES.COLLOCATIONS,
+  icon: AqBeaker02,
+}
+
 const MAINTENANCE_ITEM: NavItemConfig = {
   id: "maintenance",
   label: "Maintenance",
@@ -132,6 +140,7 @@ export function getDeviceNavSections(access: NavigationAccess): NavSection[] {
   const monitoringItems = [
     access.canAccessAnalytics ? ANALYTICS_ITEM : null,
     access.canAccessNetworkHealth ? NETWORK_HEALTH_ITEM : null,
+    access.canAccessCollocations ? COLLOCATIONS_ITEM : null,
     access.canAccessMaintenance ? MAINTENANCE_ITEM : null,
     access.canAccessReports ? REPORTS_ITEM : null,
   ].filter((item): item is NavItemConfig => item !== null)

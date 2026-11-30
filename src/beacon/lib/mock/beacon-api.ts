@@ -31,6 +31,7 @@ import {
   type DemoSite,
 } from "./fleet"
 import { latestDeviceDiagnostics, rawFieldsFor, registerDiagnosticsRoutes, summarizeDiagnostics } from "./diagnostics"
+import { registerCollocationRoutes } from "./collocation"
 import { MockRouter, paginate, type MockRequest } from "./router"
 
 /**
@@ -838,6 +839,7 @@ beaconApi.put("/users/me", ({ body }) => {
 // ─── Diagnostics, device profiles and status codes ──────────────────────────
 
 registerDiagnosticsRoutes(beaconApi)
+registerCollocationRoutes(beaconApi)
 
 // Unused by the app but cheap: a single reading, for anyone poking at the API
 beaconApi.get("/devices/:id/readings", ({ params, query }) => {

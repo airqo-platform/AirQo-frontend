@@ -115,6 +115,8 @@ const beaconConfigSchema = z.object({
     productTours: z.boolean(),
     /** In-app feedback launcher, satisfaction banner and post-sign-in rating prompt. */
     feedback: z.boolean(),
+    /** Collocation sessions: an organisation checks its devices side by side and against reference monitors. */
+    collocationSessions: z.boolean(),
   }),
   map: z.object({
     defaultCenter: coordinates,

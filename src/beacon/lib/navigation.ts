@@ -34,6 +34,8 @@ export const ROUTES = {
   VISUALISE: "/dashboard/visualise",
   MAINTENANCE: "/dashboard/maintenance",
   REPORTS: "/dashboard/reports",
+  COLLOCATIONS: "/dashboard/collocations",
+  COLLOCATIONS_NEW: "/dashboard/collocations/new",
   DIAGNOSTICS: "/dashboard/diagnostics",
   DIAGNOSTICS_SIMULATOR: "/dashboard/diagnostics/simulator",
   DEVICE_PROFILES: "/dashboard/settings/device-profiles",
@@ -111,6 +113,10 @@ export interface NavigationAccess {
   canAccessSites: boolean
   canAccessMaintenance: boolean
   canAccessReports: boolean
+  /** Collocation sessions over the organisation's own devices. */
+  canAccessCollocations: boolean
+  /** Create, change and end collocation sessions: admins and device maintainers. */
+  canManageCollocations: boolean
   /** The organisation's own fleet health; system group members use Fleet Diagnostics in the admin panel instead. */
   canAccessNetworkHealth: boolean
 }
@@ -143,6 +149,8 @@ export function getNavigationAccess({
       features.reports &&
       (canUseGroupTools || (hasGroup && hasAnyPermission(["DATA_EXPORT", "ANALYTICS_EXPORT", "DATA_VIEW"]))),
     canAccessNetworkHealth: hasGroup && !isPersonalContext,
+    canAccessCollocations: features.collocationSessions && canUseGroupTools,
+    canManageCollocations: features.collocationSessions && canUseGroupTools && canMaintainDevices,
   }
 }
 
@@ -169,6 +177,8 @@ export function isRouteAccessible(pathname: string, access: NavigationAccess): b
   // Fleet-wide device alerts carry the same visibility as maintenance
   if (matchesRoute(pathname, ROUTES.ALERTS)) return access.canAccessMaintenance
   if (matchesRoute(pathname, ROUTES.REPORTS)) return access.canAccessReports
+  if (matchesRoute(pathname, ROUTES.COLLOCATIONS_NEW)) return access.canManageCollocations
+  if (matchesRoute(pathname, ROUTES.COLLOCATIONS)) return access.canAccessCollocations
   return true
 }
 
@@ -193,6 +203,7 @@ const RECENT_PAGE_ROUTES: Array<RecentPage & { exact?: boolean }> = [
   { label: "Network Health", href: ROUTES.NETWORK_HEALTH },
   { label: "Maintenance", href: ROUTES.MAINTENANCE },
   { label: "Reports", href: ROUTES.REPORTS },
+  { label: "Collocation", href: ROUTES.COLLOCATIONS },
   { label: "Network Overview", href: ROUTES.ADMIN_OVERVIEW, exact: true },
   { label: "Bench Simulator", href: ROUTES.DIAGNOSTICS_SIMULATOR },
   { label: "Fleet Health", href: ROUTES.DIAGNOSTICS },
@@ -226,6 +237,8 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard/network-health/issues": "Network Health",
   "/dashboard/maintenance": "Maintenance",
   "/dashboard/reports": "Reports",
+  "/dashboard/collocations": "Collocation",
+  "/dashboard/collocations/new": "New Collocation",
   "/dashboard/diagnostics": "Diagnostics",
   "/dashboard/diagnostics/issues": "Diagnostics",
   "/dashboard/diagnostics/simulator": "Bench Simulator",
@@ -263,6 +276,10 @@ export function getPageTitle(pathname: string | null): string {
 
   for (const [prefix, title] of EXTENSION_TITLE_PREFIXES) {
     if (pathname.startsWith(prefix)) return title
+  }
+
+  if (pathname.startsWith(`${ROUTES.COLLOCATIONS}/`)) {
+    return pathname === ROUTES.COLLOCATIONS_NEW ? "New Collocation" : "Collocation Session"
   }
 
   // Analytics subroutes
