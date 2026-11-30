@@ -181,6 +181,16 @@ export interface DeviceResult {
   findings: DiagnosisResult[]
 }
 
+/** Where a device is registered: its deployed site, or its active site link. */
+export interface DeviceSite {
+  site_id: string | null
+  name: string | null
+  city: string | null
+  region?: string | null
+  latitude: number
+  longitude: number
+}
+
 export interface SessionDevice {
   device_id: string
   device_name: string | null
@@ -191,6 +201,8 @@ export interface SessionDevice {
   joined_at: string | null
   left_at: string | null
   is_active: boolean
+  /** Missing on API versions before sites were sent. */
+  site?: DeviceSite | null
   result: DeviceResult | null
 }
 

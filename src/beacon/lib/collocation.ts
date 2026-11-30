@@ -5,10 +5,12 @@ import type {
   Reason,
   ReasonStatus,
   SessionDetail,
+  SessionDevice,
   SessionDiagnosisDevice,
   SessionSeries,
   SessionStatus,
   SessionWhy,
+  Targets,
   Verdict,
   WhyCause,
 } from "@/types/collocation.types"
@@ -400,4 +402,248 @@ export function causeTitleFor(title: string): string {
   if (!match) return title
   const [, kind, what] = match
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${what}`
+}
+
+// ── Checks as values and gauges ──────────────────────────────────────────────
+
+/** A gauge on a 0–100 track: a fill from the left, a target tick, or a band with a dot. */
+export interface GaugeSpec {
+  fill?: number
+  tick?: number
+  band?: [number, number]
+  dot?: number
+}
+
+export interface CheckDef {
+  code: string
+  /** Shown on the Overview grid only when a device misses or nearly misses it. */
+  secondary?: boolean
+  /** Column heading on the Overview grid. */
+  column: string
+  /** Row label inside a device's checks. */
+  label: string
+  /** The section a device's checks are grouped under. */
+  section: "data" | "sensors" | "others" | "reference"
+  target: (t: Targets) => string
+  value: (d: SessionDevice) => number | null
+  text: (v: number) => string
+  gauge: (v: number, t: Targets) => GaugeSpec
+}
+
+const clamp = (v: number) => Math.max(0, Math.min(100, v))
+const signedPct = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v * 100))}%`
+const sharePct = (v: number) => `${Math.round(v * 100)}%`
+/** Small correlations keep one significant digit, so 0.0018 reads 0.002 rather than 0. */
+const coef = (v: number) => (v !== 0 && Math.abs(v) < 0.01 ? String(Number(v.toPrecision(1))) : v.toFixed(2))
+const centred = (v: number, half: number, scale: number): GaugeSpec => ({
+  band: [clamp(50 - (half / scale) * 50), clamp(50 + (half / scale) * 50)],
+  dot: clamp(50 + (v / scale) * 50),
+})
+
+export const CHECKS: CheckDef[] = [
+  { code: "completeness", column: "Data completeness", label: "Completeness", section: "data",
+    target: (t) => `at least ${t.completeness_min_pct}%`,
+    value: (d) => d.result?.completeness?.pct ?? null, text: (v) => `${fmt(v, 1)}%`,
+    gauge: (v, t) => ({ fill: clamp(v), tick: clamp(t.completeness_min_pct) }) },
+  { code: "intra_sensor_r", column: "Sensor 1 vs sensor 2", label: "Correlation", section: "sensors",
+    target: (t) => `r at least ${t.intra_sensor.r_min}`,
+    value: (d) => d.result?.intra?.correlation ?? null, text: (v) => `r ${coef(v)}`,
+    gauge: (v, t) => ({ fill: clamp(v * 100), tick: clamp(t.intra_sensor.r_min * 100) }) },
+  { code: "intra_sensor_error", secondary: true, column: "Sensor difference", label: "Difference", section: "sensors",
+    target: (t) => `at most ${sharePct(t.intra_sensor.relative_error_max)}`,
+    value: (d) => d.result?.intra?.relative_error ?? null, text: sharePct,
+    gauge: (v, t) => ({ fill: clamp(v * 100), tick: clamp(t.intra_sensor.relative_error_max * 100) }) },
+  { code: "intra_sensor_tolerance", secondary: true, column: "Hours the sensors agree", label: "Hours in agreement", section: "sensors",
+    target: (t) => `at least ${sharePct(t.intra_sensor.within_tolerance_min)}`,
+    value: (d) => d.result?.intra?.within_tolerance_rate ?? null, text: sharePct,
+    gauge: (v, t) => ({ fill: clamp(v * 100), tick: clamp(t.intra_sensor.within_tolerance_min * 100) }) },
+  { code: "inter_device_r2", column: "Follows the other devices", label: "Follows the others", section: "others",
+    target: (t) => `R² at least ${t.inter_device.r2_min.toFixed(2)}`,
+    value: (d) => d.result?.peer?.r2 ?? null, text: (v) => `R² ${coef(v)}`,
+    gauge: (v, t) => ({ fill: clamp(v * 100), tick: clamp(t.inter_device.r2_min * 100) }) },
+  { code: "inter_device_bias", column: "Level vs the others", label: "Level vs the others", section: "others",
+    target: (t) => `within ±${sharePct(t.inter_device.relative_bias_max)}`,
+    value: (d) => d.result?.peer?.relative_bias ?? null, text: signedPct,
+    gauge: (v, t) => centred(v, t.inter_device.relative_bias_max, Math.max(t.inter_device.relative_bias_max / 0.6, Math.abs(v))) },
+  { code: "reference_r2", column: "Follows the reference", label: "Follows the reference", section: "reference",
+    target: (t) => `R² at least ${t.reference.r2_min.toFixed(2)}`,
+    value: (d) => d.result?.reference?.r2 ?? null, text: (v) => `R² ${coef(v)}`,
+    gauge: (v, t) => ({ fill: clamp(v * 100), tick: clamp(t.reference.r2_min * 100) }) },
+  { code: "reference_slope", column: "Slope vs the reference", label: "Slope", section: "reference",
+    target: (t) => `${t.reference.slope_min} to ${t.reference.slope_max}`,
+    value: (d) => d.result?.reference?.slope ?? null, text: (v) => fmt(v),
+    gauge: (v, t) => {
+      const scale = Math.max(2, t.reference.slope_max * 1.5, v)
+      return { band: [clamp((t.reference.slope_min / scale) * 100), clamp((t.reference.slope_max / scale) * 100)], dot: clamp((v / scale) * 100) }
+    } },
+  { code: "reference_intercept", column: "Offset vs the reference", label: "Offset in clean air", section: "reference",
+    target: (t) => `within ±${t.reference.intercept_abs_max} µg/m³`,
+    value: (d) => d.result?.reference?.intercept ?? null, text: (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), 1)} µg/m³`,
+    gauge: (v, t) => centred(v, t.reference.intercept_abs_max, Math.max(t.reference.intercept_abs_max / 0.6, Math.abs(v))) },
+  { code: "reference_error", column: "Error vs the reference", label: "Error (RMSE)", section: "reference",
+    target: (t) => `at most ${t.reference.rmse_max} µg/m³ or ${t.reference.nrmse_max_pct}%`,
+    value: (d) => d.result?.reference?.rmse ?? null, text: (v) => `${fmt(v, 1)} µg/m³`,
+    gauge: (v, t) => ({ fill: clamp((v / (t.reference.rmse_max * 2)) * 100), tick: 50 }) },
+]
+
+export const CHECK_SECTIONS: Record<CheckDef["section"], string> = {
+  data: "Data",
+  sensors: "Own sensors",
+  others: "Other devices",
+  reference: "Reference",
+}
+
+/** A device's result for one check: its status (from the API's reason), value and gauge. */
+export interface CheckCell {
+  def: CheckDef
+  status: ReasonStatus | null
+  value: number | null
+  text: string
+  gauge: GaugeSpec | null
+}
+
+export function checkCell(def: CheckDef, device: SessionDevice, targets: Targets): CheckCell {
+  const reason = device.result?.reasons.find((r) => r.code === def.code)
+  const value = def.value(device)
+  return {
+    def,
+    status: reason?.status ?? null,
+    value,
+    text: value === null ? "—" : def.text(value),
+    gauge: value === null ? null : def.gauge(value, targets),
+  }
+}
+
+/** The checks that decided something for at least one device, in a fixed order; a secondary
+ * check only when some device misses or nearly misses it. */
+export function sessionChecks(session: SessionDetail): CheckDef[] {
+  const reasons = session.devices.flatMap((d) => d.result?.reasons || [])
+  const decided = new Set(reasons.filter((r) => r.status !== "info").map((r) => r.code))
+  const flagged = new Set(reasons.filter((r) => r.status === "fail" || r.status === "warn").map((r) => r.code))
+  return CHECKS.filter((c) => decided.has(c.code) && (!c.secondary || flagged.has(c.code)))
+}
+
+/** Device names without the prefix they all share ("site_g5379" → "g5379"), for tight spaces. */
+export function shortNames(names: string[]): string[] {
+  if (names.length < 2) return names
+  let prefix = names[0]
+  for (const name of names) while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  const cut = Math.max(prefix.lastIndexOf("_"), prefix.lastIndexOf("-")) + 1
+  return cut > 0 ? names.map((n) => n.slice(cut) || n) : names
+}
+
+// ── Where the devices are registered ─────────────────────────────────────────
+
+export function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const rad = Math.PI / 180
+  const dLat = (b.latitude - a.latitude) * rad
+  const dLon = (b.longitude - a.longitude) * rad
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
+export const kmLabel = (km: number) => (km >= 10 ? `${Math.round(km)} km` : `${(Math.round(km * 10) / 10).toFixed(1)} km`)
+
+export interface SiteCluster {
+  label: string
+  sites: { name: string; devices: string[] }[]
+  deviceIds: string[]
+}
+
+/** Devices grouped by place: sites within `linkKm` of each other join one cluster, named by the city its
+ * sites share, else the region they share, else the commonest city. */
+export function siteClusters(devices: SessionDevice[], linkKm = 50): SiteCluster[] {
+  const located = devices.filter((d) => d.site)
+  const parent = located.map((_, i) => i)
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+  for (let i = 0; i < located.length; i++) {
+    for (let j = i + 1; j < located.length; j++) {
+      if (distanceKm(located[i].site!, located[j].site!) <= linkKm) parent[find(i)] = find(j)
+    }
+  }
+  const groups = new Map<number, SessionDevice[]>()
+  located.forEach((d, i) => groups.set(find(i), [...(groups.get(find(i)) || []), d]))
+  const clusters = [...groups.values()].map((members) => {
+    const sites = new Map<string, string[]>()
+    const cities = new Map<string, number>()
+    for (const d of members) {
+      const name = d.site!.name || d.site!.site_id || "Unnamed site"
+      sites.set(name, [...(sites.get(name) || []), d.device_name || d.device_id])
+      if (d.site!.city) cities.set(d.site!.city, (cities.get(d.site!.city) || 0) + 1)
+    }
+    const shared = (pick: (d: SessionDevice) => string | null | undefined) => {
+      const values = new Set(members.map((d) => pick(d) || ""))
+      return values.size === 1 ? [...values][0] : ""
+    }
+    const city = shared((d) => d.site!.city) || shared((d) => d.site!.region) ||
+      [...cities.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+    return {
+      label: city || [...sites.keys()][0],
+      sites: [...sites.entries()].map(([name, names]) => ({ name, devices: names.sort() })),
+      deviceIds: members.map((d) => d.device_id),
+    }
+  })
+  return clusters.sort((a, b) => b.deviceIds.length - a.deviceIds.length || a.label.localeCompare(b.label))
+}
+
+/** The shortest and longest distance between two clusters' devices. */
+export function clusterGap(a: SiteCluster, b: SiteCluster, devices: SessionDevice[]): [number, number] {
+  const site = new Map(devices.filter((d) => d.site).map((d) => [d.device_id, d.site!]))
+  const gaps = a.deviceIds.flatMap((x) => b.deviceIds.map((y) => distanceKm(site.get(x)!, site.get(y)!)))
+  return [Math.min(...gaps), Math.max(...gaps)]
+}
+
+/** How far a device is registered from the nearest and the farthest other device. */
+export function neighbours(device: SessionDevice, devices: SessionDevice[]): {
+  nearest: { km: number; name: string } | null
+  farthest: { km: number; name: string; place: string | null } | null
+} {
+  if (!device.site) return { nearest: null, farthest: null }
+  const others = devices
+    .filter((d) => d.device_id !== device.device_id && d.site)
+    .map((d) => ({ km: distanceKm(device.site!, d.site!), name: d.device_name || d.device_id, place: d.site!.city || d.site!.name }))
+    .sort((a, b) => a.km - b.km)
+  if (!others.length) return { nearest: null, farthest: null }
+  return { nearest: others[0], farthest: others[others.length - 1] }
+}
+
+/** "Collins Owhondah Dr, Port Harcourt" */
+export function siteLabel(device: SessionDevice): string | null {
+  const site = device.site
+  if (!site) return null
+  const city = site.city && !(site.name || "").toLowerCase().includes(site.city.toLowerCase()) ? site.city : null
+  return [site.name, city].filter(Boolean).join(", ") || null
+}
+
+/** What to do about a cause, as an instruction. */
+export function nextStepTitle(cause: WhyCause, apart: boolean): string {
+  const n = cause.count
+  const devices = `${n} device${n === 1 ? "" : "s"}`
+  const only = cause.devices[0]?.device_name
+  switch (cause.key) {
+    case "not_following_peers":
+      return apart ? "Confirm the devices were side by side" : `Check why ${n === 1 ? only : devices} don't follow the others`
+    case "too_little_data":
+      return `Restore power and network on ${n === 1 ? only : devices}`
+    case "sensors_disagree":
+      return n === 1 ? `Check ${only}'s PM sensors` : `Check the PM sensors on ${devices}`
+    case "offset_from_peers":
+      return `Check the inlet and calibration on ${n === 1 ? only : devices}`
+    case "not_following_reference":
+      return "Check placement beside the reference"
+    case "reference_slope":
+    case "reference_intercept":
+    case "far_from_reference":
+      return `Recalibrate ${n === 1 ? only : devices} against the reference`
+    default:
+      return cause.title
+  }
+}
+
+/** A reason's short line split into its number and its target: "66% of hours, needs 75%". */
+export function splitShort(short: string | undefined): { value: string; target: string } {
+  if (!short) return { value: "", target: "" }
+  const first = short.split("; ")[0]
+  const i = first.indexOf(", ")
+  return i < 0 ? { value: first, target: "" } : { value: first.slice(0, i), target: first.slice(i + 2) }
 }

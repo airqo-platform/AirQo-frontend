@@ -5,19 +5,30 @@ import "../test-env.mjs"
 import { beaconConfig } from "@/beacon.config"
 import { getDeviceNavSections } from "@/components/dashboard/nav-config"
 import {
+  CHECKS,
   applicableChecks,
+  checkCell,
+  clusterGap,
   deviceDayRows,
   distanceLabel,
   fmt,
   isStale,
+  kmLabel,
   matrixColor,
+  neighbours,
+  nextStepTitle,
   pct,
   reasonTitle,
   reasonsByGroup,
   seriesToRows,
   seriesToScatter,
+  sessionChecks,
   sessionPeriod,
   sessionWhy,
+  shortNames,
+  siteClusters,
+  siteLabel,
+  splitShort,
   validateWizard,
   verdictMeta,
   verdictReasons,
@@ -313,4 +324,87 @@ test("a session says why it failed, grouped by cause", () => {
   assert.equal(sessionWhy({ ...session, result: { ...session.result, why: fromApi } }), fromApi)
   assert.equal(sessionWhy({ devices: [], result: null }), null)
   assert.equal(sessionWhy({ devices: [], result: { verdict: "pass", session_reasons: [] } }).headline, "Passed: every device met its targets.")
+})
+
+const site = (name, city, latitude, longitude, region = null) => ({ site_id: name, name, city, region, latitude, longitude })
+const placed = (id, s, reasons = [], extra = {}) => ({
+  device_id: id, device_name: id, sensor_layout: "dual", site: s,
+  result: { verdict: "fail", reasons, completeness: { pct: 66.05 }, intra: { correlation: 0.41, relative_error: 0.18, within_tolerance_rate: 0.94 }, peer: { r2: 0.0018, relative_bias: -0.2517 }, reference: null, findings: [], ...extra },
+})
+const TARGETS = {
+  completeness_min_pct: 75, warn_margin: 0.1,
+  intra_sensor: { r_min: 0.65, relative_error_max: 0.35, within_tolerance_min: 0.7 },
+  inter_device: { r2_min: 0.7, relative_bias_max: 0.3 },
+  reference: { r2_min: 0.7, slope_min: 0.65, slope_max: 1.35, intercept_abs_max: 5, rmse_max: 7, nrmse_max_pct: 30 },
+}
+
+test("check values read as people say them, with a gauge against the target", () => {
+  const device = placed("airqo_g5454", null, [
+    { code: "completeness", status: "fail" }, { code: "inter_device_r2", status: "fail" }, { code: "inter_device_bias", status: "pass" },
+  ])
+  const byCode = Object.fromEntries(CHECKS.map((c) => [c.code, checkCell(c, device, TARGETS)]))
+  assert.equal(byCode.completeness.text, "66%")
+  assert.deepEqual(byCode.completeness.gauge, { fill: 66.05, tick: 75 })
+  assert.equal(byCode.completeness.status, "fail")
+  assert.equal(byCode.inter_device_r2.text, "R² 0.002")
+  assert.equal(byCode.intra_sensor_r.text, "r 0.41")
+  assert.equal(byCode.intra_sensor_r.status, null)
+  assert.equal(byCode.inter_device_bias.text, "−25%")
+  const bias = byCode.inter_device_bias.gauge
+  assert.deepEqual(bias.band.map(Math.round), [20, 80])
+  assert.equal(Math.round(bias.dot), 25)
+  assert.equal(byCode.reference_r2.text, "—")
+  assert.equal(byCode.reference_r2.gauge, null)
+  assert.equal(CHECKS.find((c) => c.code === "inter_device_r2").target(TARGETS), "R² at least 0.70")
+
+  const session = { devices: [device, placed("b", null, [{ code: "reference_r2", status: "info" }, { code: "intra_sensor_error", status: "pass" }])] }
+  assert.deepEqual(sessionChecks(session).map((c) => c.code), ["completeness", "inter_device_r2", "inter_device_bias"])
+  const flagged = { devices: [placed("c", null, [{ code: "intra_sensor_error", status: "warn" }])] }
+  assert.deepEqual(sessionChecks(flagged).map((c) => c.code), ["intra_sensor_error"])
+  assert.equal(checkCell(CHECKS.find((c) => c.code === "intra_sensor_r"), placed("d", null, [], { intra: { correlation: 0.9974 } }), TARGETS).text, "r 1.00")
+})
+
+test("short names drop the prefix every device shares", () => {
+  assert.deepEqual(shortNames(["airqo_g5379", "airqo_g5450", "airqo_g5454"]), ["g5379", "g5450", "g5454"])
+  assert.deepEqual(shortNames(["alpha", "beta"]), ["alpha", "beta"])
+  assert.deepEqual(shortNames(["only_one"]), ["only_one"])
+  assert.deepEqual(splitShort("66% of hours, needs 75%"), { value: "66% of hours", target: "needs 75%" })
+  assert.deepEqual(splitShort("R² 0.21, needs 0.7; r 0.41, needs 0.65"), { value: "R² 0.21", target: "needs 0.7" })
+  assert.deepEqual(splitShort("5 of 5"), { value: "5 of 5", target: "" })
+  assert.deepEqual(splitShort(undefined), { value: "", target: "" })
+})
+
+test("devices registered far apart group into places", () => {
+  const devices = [
+    placed("g5379", site("Aruna Ikorodu", "Ikorodu", 6.62, 3.51, "Lagos")),
+    placed("g5469", site("Ebute Jetty Ikorodu", "Ikorodu", 6.60, 3.49, "Lagos")),
+    placed("g5505", site("Ikeja Local Government", "Ikeja", 6.60, 3.35, "Lagos")),
+    placed("g5450", site("Rumuchita", "Port Harcourt", 4.86, 7.01)),
+    placed("g5454", site("Collins Owhondah Dr", "Port Harcourt", 4.83, 6.97)),
+    placed("nowhere", null),
+  ]
+  const clusters = siteClusters(devices)
+  assert.deepEqual(clusters.map((c) => [c.label, c.sites.length, c.deviceIds.length]), [["Lagos", 3, 3], ["Port Harcourt", 2, 2]])
+  const [near, far] = clusterGap(clusters[0], clusters[1], devices)
+  assert.ok(near > 400 && far < 460 && near <= far)
+  const where = neighbours(devices[4], devices)
+  assert.equal(where.nearest.name, "g5450")
+  assert.ok(where.nearest.km < 10)
+  assert.equal(where.farthest.place, "Ikeja")
+  assert.equal(siteLabel(devices[1]), "Ebute Jetty Ikorodu")
+  assert.deepEqual(neighbours(devices[5], devices), { nearest: null, farthest: null })
+  assert.equal(siteLabel(devices[4]), "Collins Owhondah Dr, Port Harcourt")
+  assert.equal(siteLabel(devices[5]), null)
+  assert.equal(kmLabel(450.28), "450 km")
+  assert.equal(kmLabel(5.84), "5.8 km")
+  const unnamed = siteClusters([placed("x", site("Plot 4", null, 0, 0)), placed("y", site("Plot 5", null, 0, 0.01))])
+  assert.equal(unnamed[0].label, "Plot 4")
+})
+
+test("next steps read as instructions", () => {
+  const cause = (key, count) => ({ key, title: "t", count, devices: [{ device_name: "airqo_g5454" }] })
+  assert.equal(nextStepTitle(cause("not_following_peers", 5), true), "Confirm the devices were side by side")
+  assert.equal(nextStepTitle(cause("too_little_data", 2), false), "Restore power and network on 2 devices")
+  assert.equal(nextStepTitle(cause("sensors_disagree", 1), false), "Check airqo_g5454's PM sensors")
+  assert.equal(nextStepTitle(cause("far_from_reference", 3), false), "Recalibrate 3 devices against the reference")
 })
