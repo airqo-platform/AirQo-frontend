@@ -321,6 +321,58 @@ test("mock: a period that has already ended is analysed straight away and frees 
   assert.ok(created.body.session.ended_at)
 })
 
+test("mock: starting a draft applies the busy rule, and a member that left keeps its period", async () => {
+  const candidates = (await call("GET", "sessions/candidates", manager)).body.devices
+  const busy = candidates.find((d) => d.busy)
+  const free = candidates.filter((d) => !d.busy).map((d) => d.device_id)
+  const draft = await call("POST", "sessions", manager, { name: "Draft with a busy device", start_now: false, device_ids: [busy.device_id, free[0], free[1]] })
+  assert.equal(draft.status, 201)
+  const id = draft.body.session.id
+  const left = (await call("PATCH", `sessions/${id}`, manager, { remove_device_ids: [free[1]] })).body.session.devices.find((d) => d.device_id === free[1])
+
+  const refused = await call("POST", `sessions/${id}/start`, manager, { skip_busy: false })
+  assert.equal(refused.status, 409)
+  assert.deepEqual(refused.body.detail.busy.map((b) => b.device_id), [busy.device_id])
+
+  const started = (await call("POST", `sessions/${id}/start`, manager, { skip_busy: true })).body.session
+  assert.equal(started.status, "running")
+  assert.ok(!started.devices.some((d) => d.device_id === busy.device_id))
+  const after = started.devices.find((d) => d.device_id === free[1])
+  assert.equal(after.joined_at, left.joined_at)
+  assert.ok(after.joined_at <= after.left_at)
+  assert.equal((await call("DELETE", `sessions/${id}`, manager)).status, 200)
+})
+
+test("mock: a session with no analysed hours yet still gives a report and a CSV", async () => {
+  const free = (await call("GET", "sessions/candidates", manager)).body.devices.filter((d) => !d.busy).map((d) => d.device_id)
+  const created = await call("POST", "sessions", manager, { name: "Just started", device_ids: free.slice(0, 3) })
+  assert.equal(created.status, 201)
+  const id = created.body.session.id
+  const report = await call("GET", `sessions/${id}/report`, manager)
+  assert.equal(report.status, 200)
+  assert.deepEqual(report.body.report.series_24h.devices, [])
+  const csv = await call("GET", `sessions/${id}/export.csv`, manager)
+  assert.equal(csv.status, 200)
+  assert.match(String(csv.body), /^hour_start_utc,device_id/)
+  assert.equal((await call("DELETE", `sessions/${id}`, manager)).status, 200)
+})
+
+test("mock: a session is judged against its own targets", async () => {
+  const strict = await call("PATCH", "sessions/col-1", manager, { targets: { completeness_min_pct: 100, reference: { r2_min: 0.99 } } })
+  assert.equal(strict.status, 200)
+  const session = strict.body.session
+  assert.equal(session.targets.reference.slope_min, 0.65)       // the other limits stay
+  for (const d of session.devices) {
+    const completeness = d.result.reasons.find((r) => r.code === "completeness")
+    assert.equal(completeness.limit, 100)
+    if (d.result.completeness.pct < 100) assert.equal(completeness.status, "fail")
+    const r2 = d.result.reasons.find((r) => r.code === "reference_r2")
+    if (r2) assert.equal(r2.limit, 0.99)
+  }
+  const restored = await call("PATCH", "sessions/col-1", manager, { targets: { completeness_min_pct: 75, reference: { r2_min: 0.7 } } })
+  assert.ok(restored.body.session.devices.every((d) => d.result.reasons.find((r) => r.code === "completeness").limit === 75))
+})
+
 test("the PDF report breaks a paragraph longer than a page across pages", async () => {
   const { buildCollocationReportPdf } = await import("@/lib/reports/collocation-report-pdf")
   const report = (await call("GET", "sessions/col-1/report", manager)).body.report

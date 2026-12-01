@@ -25,6 +25,15 @@ const OPTIONS = {
   value_min: 0, value_max: 1000, reference_value_min: -5, reference_value_max: 985,
 }
 
+/** Targets with the given ones laid over, one level deep, so a partial `reference` keeps its other limits. */
+function mergeTargets(base: typeof TARGETS, over: Record<string, unknown> | null | undefined): typeof TARGETS {
+  const out: Record<string, unknown> = JSON.parse(JSON.stringify(base))
+  for (const [key, value] of Object.entries(over || {})) {
+    out[key] = value && typeof value === "object" && !Array.isArray(value) ? { ...(out[key] as object), ...value } : value
+  }
+  return out as typeof TARGETS
+}
+
 interface RefMonitor {
   _id: string
   name: string
@@ -239,32 +248,35 @@ function finding(code: string, title: string, device: string, confidence: number
 }
 
 function analyse(s: MockSession) {
+  const t = s.targets
   const win = windowOf(s)
   const devices = s.members.map((m) => findDevice(m.device_id)).filter((d): d is DemoDevice => Boolean(d))
   const ref = s.refs.find((r) => r.is_primary) || s.refs[0]
   if (!win || !win.hours) return { win, devices, ref, hourly: new Map<string, ReturnType<typeof deviceHourly>>(), refValues: null as (number | null)[] | null, results: [], summary: null }
   const hourly = new Map(devices.map((d) => [d._id, deviceHourly(d, win.start, win.hours)]))
   const refValues = ref ? referenceHourly(win.start, win.hours) : null
-  const peers = s.same_location && devices.length >= 3
+  const peers = s.same_location && devices.length >= t.min_data.min_devices_for_precision
   const results = devices.map((d) => {
     const h = hourly.get(d._id)!
     const valid = h.values.filter((v) => v !== null).length
     const completeness = { elapsed_hours: win.hours, valid_hours: valid, excluded_hours: 0, pct: round((100 * valid) / win.hours), valid_days: daily(h.values).filter((v) => v !== null).length }
     const reasons: ReturnType<typeof reason>[] = []
-    reasons.push(completeness.pct < 75 ? reason("completeness", "completeness", "fail", `Data completeness ${completeness.pct}% is below the target of 75%.`, "pct", completeness.pct, 75)
-      : reason("completeness", "completeness", completeness.pct < 82.5 ? "warn" : "pass", `Data completeness ${completeness.pct}% meets the target of 75%.`, "pct", completeness.pct, 75))
+    const minPct = t.completeness_min_pct
+    reasons.push(completeness.pct < minPct ? reason("completeness", "completeness", "fail", `Data completeness ${completeness.pct}% is below the target of ${minPct}%.`, "pct", completeness.pct, minPct)
+      : reason("completeness", "completeness", completeness.pct < minPct + minPct * t.warn_margin ? "warn" : "pass", `Data completeness ${completeness.pct}% meets the target of ${minPct}%.`, "pct", completeness.pct, minPct))
     let intra = null
     if (d.dualPm) {
       const fit = ols(h.s1, h.s2)
       const pairs = h.s1.map((a, i) => [a, h.s2[i]]).filter((p): p is [number, number] => p[0] !== null && p[1] !== null)
       const mae = pairs.reduce((s, [a, b]) => s + Math.abs(a - b), 0) / Math.max(1, pairs.length)
       const level = pairs.reduce((s, [a, b]) => s + (a + b) / 2, 0) / Math.max(1, pairs.length)
-      const within = pairs.filter(([a, b]) => Math.abs(a - b) <= Math.max(5, 0.2 * Math.abs((a + b) / 2))).length / Math.max(1, pairs.length)
+      const within = pairs.filter(([a, b]) => Math.abs(a - b) <= Math.max(t.intra_sensor.tolerance_abs, t.intra_sensor.tolerance_rel * Math.abs((a + b) / 2))).length / Math.max(1, pairs.length)
       intra = { paired_count: pairs.length, correlation: fit?.r ?? null, mean_abs_error: round(mae), p95_abs_error: null, bias: null, relative_error: round(mae / Math.max(1, level), 4), within_tolerance_rate: round(within, 4) }
-      const rOk = (intra.correlation ?? 0) >= 0.65
-      const errOk = intra.relative_error <= 0.35
-      reasons.push(reason("intra_sensor_r", "intra_sensor", rOk ? "pass" : "fail", `Sensor 1 vs sensor 2 correlation ${intra.correlation} ${rOk ? "meets" : "is below"} the target of 0.65.`, "correlation", intra.correlation, 0.65))
-      reasons.push(reason("intra_sensor_error", "intra_sensor", errOk ? "pass" : "fail", `Sensor 1 vs sensor 2 relative error ${intra.relative_error} ${errOk ? "is within" : "is above"} the limit of 0.35.`, "relative_error", intra.relative_error, 0.35))
+      const { r_min: rMin, relative_error_max: errMax } = t.intra_sensor
+      const rOk = (intra.correlation ?? 0) >= rMin
+      const errOk = intra.relative_error <= errMax
+      reasons.push(reason("intra_sensor_r", "intra_sensor", rOk ? "pass" : "fail", `Sensor 1 vs sensor 2 correlation ${intra.correlation} ${rOk ? "meets" : "is below"} the target of ${rMin}.`, "correlation", intra.correlation, rMin))
+      reasons.push(reason("intra_sensor_error", "intra_sensor", errOk ? "pass" : "fail", `Sensor 1 vs sensor 2 relative error ${intra.relative_error} ${errOk ? "is within" : "is above"} the limit of ${errMax}.`, "relative_error", intra.relative_error, errMax))
     }
     let peer = null
     if (peers) {
@@ -276,8 +288,9 @@ function analyse(s: MockSession) {
       const relBias = fit ? round(fit.bias / Math.max(1, meanPeer), 4) : null
       peer = fit ? { n: fit.n, slope: fit.slope, intercept: fit.intercept, r2: fit.r2, mae: fit.mae, bias: fit.bias, relative_bias: relBias, within_tolerance_rate: null } : null
       if (peer) {
-        reasons.push(reason("inter_device_r2", "inter_device", (peer.r2 ?? 0) >= 0.7 ? "pass" : "fail", `R² against the other devices ${peer.r2}.`, "r2", peer.r2, 0.7))
-        reasons.push(reason("inter_device_bias", "inter_device", Math.abs(peer.relative_bias ?? 0) <= 0.3 ? "pass" : "fail", `Offset from the other devices ${round(Math.abs(peer.relative_bias ?? 0) * 100, 0)}% of their level.`, "relative_bias", Math.abs(peer.relative_bias ?? 0), 0.3))
+        const { r2_min: r2Min, relative_bias_max: biasMax } = t.inter_device
+        reasons.push(reason("inter_device_r2", "inter_device", (peer.r2 ?? 0) >= r2Min ? "pass" : "fail", `R² against the other devices ${peer.r2}.`, "r2", peer.r2, r2Min))
+        reasons.push(reason("inter_device_bias", "inter_device", Math.abs(peer.relative_bias ?? 0) <= biasMax ? "pass" : "fail", `Offset from the other devices ${round(Math.abs(peer.relative_bias ?? 0) * 100, 0)}% of their level.`, "relative_bias", Math.abs(peer.relative_bias ?? 0), biasMax))
       }
     }
     let reference = null
@@ -287,15 +300,17 @@ function analyse(s: MockSession) {
       const hourFit = ols(refValues, h.values)
       reference = dayFit ? { averaging: "24h", ...dayFit } : { averaging: "24h", n: 0 }
       correction = hourFit && hourFit.slope > 0.05 ? { a: hourFit.intercept, b: hourFit.slope, r2: hourFit.r2, n: hourFit.n, formula: "corrected = (raw - a) / b" } : null
-      if (dayFit && dayFit.n >= 7) {
+      const tr = t.reference
+      const { valid_days: needDays, recommended_days: wantDays } = t.min_data
+      if (dayFit && dayFit.n >= needDays) {
         const st = (ok: boolean) => (s.same_location ? (ok ? "pass" : "fail") : "info")
-        reasons.push(reason("reference_r2", "reference", st(dayFit.r2 >= 0.7), `R² against the reference ${dayFit.r2}.`, "r2", dayFit.r2, 0.7))
-        reasons.push(reason("reference_slope", "reference", st(dayFit.slope >= 0.65 && dayFit.slope <= 1.35), `Slope ${dayFit.slope} against 0.65 to 1.35.`, "slope", dayFit.slope, [0.65, 1.35]))
-        reasons.push(reason("reference_intercept", "reference", st(Math.abs(dayFit.intercept) <= 5), `Intercept size ${round(Math.abs(dayFit.intercept))} µg/m³ against a limit of 5.`, "intercept", Math.abs(dayFit.intercept), 5))
-        reasons.push(reason("reference_error", "reference", st(dayFit.rmse <= 7 || dayFit.nrmse_pct <= 30), `Error against the reference: RMSE ${dayFit.rmse} µg/m³, NRMSE ${dayFit.nrmse_pct}%.`, "rmse", dayFit.rmse, 7))
-        if (dayFit.n < 30 && s.same_location) reasons.push(reason("provisional", "reference", "warn", `Only ${dayFit.n} valid days with the reference; 30 are recommended.`, "n", dayFit.n, 30))
+        reasons.push(reason("reference_r2", "reference", st(dayFit.r2 >= tr.r2_min), `R² against the reference ${dayFit.r2}.`, "r2", dayFit.r2, tr.r2_min))
+        reasons.push(reason("reference_slope", "reference", st(dayFit.slope >= tr.slope_min && dayFit.slope <= tr.slope_max), `Slope ${dayFit.slope} against ${tr.slope_min} to ${tr.slope_max}.`, "slope", dayFit.slope, [tr.slope_min, tr.slope_max]))
+        reasons.push(reason("reference_intercept", "reference", st(Math.abs(dayFit.intercept) <= tr.intercept_abs_max), `Intercept size ${round(Math.abs(dayFit.intercept))} µg/m³ against a limit of ${tr.intercept_abs_max}.`, "intercept", Math.abs(dayFit.intercept), tr.intercept_abs_max))
+        reasons.push(reason("reference_error", "reference", st(dayFit.rmse <= tr.rmse_max || dayFit.nrmse_pct <= tr.nrmse_max_pct), `Error against the reference: RMSE ${dayFit.rmse} µg/m³, NRMSE ${dayFit.nrmse_pct}%.`, "rmse", dayFit.rmse, tr.rmse_max))
+        if (dayFit.n < wantDays && s.same_location) reasons.push(reason("provisional", "reference", "warn", `Only ${dayFit.n} valid days with the reference; ${wantDays} are recommended.`, "n", dayFit.n, wantDays))
       } else {
-        reasons.push(reason("reference", "reference", s.same_location ? "na" : "info", `${dayFit?.n ?? 0} valid days with the reference; 7 are needed.`, "r2"))
+        reasons.push(reason("reference", "reference", s.same_location ? "na" : "info", `${dayFit?.n ?? 0} valid days with the reference; ${needDays} are needed.`, "r2"))
       }
     }
     const statuses = reasons.map((r) => r.status)
@@ -304,7 +319,7 @@ function analyse(s: MockSession) {
     const bh = behaviour(d)
     if (bh.split) findings.push(finding(`COLLOCATION_SENSOR_FAULT:${d.name}`, `${d.name} (sensor) fault: sensor 2 reads unlike the other devices`, d.name, 82, ["Sensor 1 and sensor 2 disagree on most hours.", "Sensor 2 is far from the other devices; sensor 1 is close."], `Clean or replace PM sensor 2 on ${d.name}, then collocate it again.`, "HARDWARE_FAILURE"))
     if (bh.b > 1.4 && peer) findings.push(finding(`COLLOCATION_PEER_OFFSET:${d.name}`, `${d.name} (calibration) offset: reads ${round(Math.abs(peer.relative_bias ?? 0) * 100, 0)}% above the other devices`, d.name, 74, ["It reads well above the other devices while following their ups and downs.", "Its two sensors agree with each other, so both carry the same offset."], `Check ${d.name}'s inlet and flow, then apply the suggested correction or recalibrate it.`, "CALIBRATION"))
-    if (completeness.pct < 75) findings.push(finding(`COLLOCATION_DATA_LOSS:${d.name}`, `${d.name} (connectivity) gaps left data for ${completeness.pct}% of hours`, d.name, 64, [`It reported in ${valid} of ${win.hours} hours.`], `Check ${d.name}'s network signal, SIM and data plan.`, "CONNECTIVITY"))
+    if (completeness.pct < minPct) findings.push(finding(`COLLOCATION_DATA_LOSS:${d.name}`, `${d.name} (connectivity) gaps left data for ${completeness.pct}% of hours`, d.name, 64, [`It reported in ${valid} of ${win.hours} hours.`], `Check ${d.name}'s network signal, SIM and data plan.`, "CONNECTIVITY"))
     const days = Array.from({ length: Math.min(Math.ceil(win.hours / 24), 45) }, (_, i) => {
       const date = new Date(win.start + i * DAY).toISOString().slice(0, 10)
       const score = Math.round(Math.max(20, Math.min(100, (bh.split ? 55 : 92) + (noise(`${d._id}:${date}`) - 0.5) * 20 - (bh.uptime < 0.8 ? 25 : 0))))
@@ -320,10 +335,11 @@ function analyse(s: MockSession) {
   if (peers) {
     const dailyValues = devices.map((d) => daily(hourly.get(d._id)!.values))
     const nDays = dailyValues[0]?.length || 0
+    const required = Math.max(t.min_data.min_devices_for_precision, Math.ceil(0.75 * devices.length))
     let dev2 = 0, count = 0, means: number[] = []
     for (let k = 0; k < nDays; k++) {
       const vals = dailyValues.map((v) => v[k]).filter((v): v is number => v !== null)
-      if (vals.length < Math.max(3, Math.ceil(0.75 * devices.length))) continue
+      if (vals.length < required) continue
       const m = vals.reduce((s, v) => s + v, 0) / vals.length
       means.push(m)
       vals.forEach((v) => { dev2 += (v - m) ** 2; count++ })
@@ -331,10 +347,10 @@ function analyse(s: MockSession) {
     if (means.length) {
       const sd = Math.sqrt(dev2 / Math.max(1, count - 1))
       const grand = means.reduce((s, v) => s + v, 0) / means.length
-      precision = { sd: round(sd, 3), cv_pct: round((100 * sd) / grand, 2), n_points: means.length, n_devices: devices.length, devices_required: Math.max(3, Math.ceil(0.75 * devices.length)), mean_level: round(grand), averaging: "24h" }
+      precision = { sd: round(sd, 3), cv_pct: round((100 * sd) / grand, 2), n_points: means.length, n_devices: devices.length, devices_required: required, mean_level: round(grand), averaging: "24h" }
     }
   }
-  const precisionStatus = precision ? ((precision.sd <= 5 || precision.cv_pct <= 30) ? "pass" : "fail") : peers ? "na" : null
+  const precisionStatus = precision ? ((precision.sd <= t.precision.sd_max || precision.cv_pct <= t.precision.cv_max_pct) ? "pass" : "fail") : peers ? "na" : null
   const total = results.length
   const verdict = precisionStatus === "fail" || (total && counts.fail / total >= 0.25) ? "fail"
     : !total || counts.insufficient_data === total || precisionStatus === "na" ? "insufficient_data"
@@ -530,7 +546,7 @@ export function registerCollocationRoutes(api: MockRouter) {
       id: `col-${Date.now().toString(36)}`, owner: ctx.group.grp_title, name, notes: body.notes || null,
       status: ended ? "completed" : running ? "running" : "draft", start_at: start, end_at: body.end_at || null, ended_at: ended ? body.end_at : null,
       same_location: body.same_location !== false, location: body.location ? { site_id: body.location.site_id ?? null, latitude: body.location.latitude ?? null, longitude: body.location.longitude ?? null, label: body.location.label ?? null } : null,
-      timezone: body.timezone || "Africa/Kampala", targets: { ...TARGETS, ...(body.targets || {}) }, options: { ...OPTIONS, ...(body.options || {}) },
+      timezone: body.timezone || "Africa/Kampala", targets: mergeTargets(TARGETS, body.targets), options: { ...OPTIONS, ...(body.options || {}) },
       source: "session", members: ids.filter((id) => !busy.some((b) => b.id === id)).map((id) => ({ device_id: id, joined_at: start || iso(Date.now()), left_at: null, is_running: running && !ended })),
       refs: refIds.map((id, i) => ({ device_id: id, is_primary: (body.primary_reference_id || refIds[0]) === id || (!body.primary_reference_id && i === 0), time_offset_hours: body.reference_time_offsets?.[id] ?? 0 })),
       created_at: iso(Date.now()), created_by_name: DEMO_USER.firstName || "Demo user", refresh_expires_at: null, deleted: false,
@@ -560,7 +576,7 @@ export function registerCollocationRoutes(api: MockRouter) {
     if (body.end_at) s.end_at = body.end_at
     if (body.clear_end_at) s.end_at = null
     if ("same_location" in body) s.same_location = Boolean(body.same_location)
-    if (body.targets) s.targets = { ...s.targets, ...body.targets }
+    if (body.targets) s.targets = mergeTargets(s.targets, body.targets)
     if (body.options) s.options = { ...s.options, ...body.options }
     for (const id of body.remove_device_ids || []) {
       const m = s.members.find((x) => x.device_id === id && !x.left_at)
@@ -581,10 +597,18 @@ export function registerCollocationRoutes(api: MockRouter) {
     if (!s) return notFound
     const allowed = to === "running" ? s.status === "draft" : to === "completed" ? s.status === "running" : ["draft", "running"].includes(s.status)
     if (!allowed) return { status: 409, body: { success: false, detail: "This session can't do that now." } }
+    if (to === "running") {
+      // Starting reserves the devices, so the busy rule applies as it does on create.
+      const busy = s.members.filter((m) => !m.left_at).map((m) => ({ id: m.device_id, s: busyOf(m.device_id, s.id) })).filter((x) => x.s)
+      if (busy.length && !request.body?.skip_busy)
+        return { status: 409, body: { success: false, detail: { message: "Some devices are already running in another collocation session.", busy: busy.map((b) => ({ device_id: b.id, session_id: b.s!.id, session_name: b.s!.name })) } } }
+      s.members = s.members.filter((m) => m.left_at || !busy.some((b) => b.id === m.device_id))
+    }
     s.status = to
     if (to === "running") {
       s.start_at = s.start_at || iso(Date.now())
-      s.members.forEach((m) => { m.is_running = !m.left_at; m.joined_at = s.start_at! })
+      // A member that already left keeps the period it was in.
+      s.members.forEach((m) => { m.is_running = !m.left_at; if (!m.left_at) m.joined_at = s.start_at! })
     } else {
       s.ended_at = iso(Date.now())
       s.members.forEach((m) => { m.is_running = false })
@@ -680,7 +704,11 @@ export function registerCollocationRoutes(api: MockRouter) {
         series_24h: {
           averaging: "24h", timezone: s.timezone, times, truncated: false,
           reference: a.refValues && a.ref ? { device_id: a.ref.device_id, values: daily(a.refValues) } : null,
-          peer_median: [], devices: a.devices.map((d) => ({ device_id: d._id, device_name: d.name, values: daily(a.hourly.get(d._id)!.values) })),
+          // No analysed hours yet (a session started within the last two hours, say): no device series.
+          peer_median: [], devices: a.devices.flatMap((d) => {
+            const h = a.hourly.get(d._id)
+            return h ? [{ device_id: d._id, device_name: d.name, values: daily(h.values) }] : []
+          }),
         },
       },
     })
@@ -695,7 +723,8 @@ export function registerCollocationRoutes(api: MockRouter) {
     const lines = ["hour_start_utc,device_id,device_name,role,pm2_5_sensor1,pm2_5_sensor2,pm2_5,valid,flags"]
     if (a.win) {
       for (const d of a.devices) {
-        const h = a.hourly.get(d._id)!
+        const h = a.hourly.get(d._id)
+        if (!h) continue
         h.values.forEach((v, i) => lines.push([iso(a.win!.start + i * HOUR), d._id, d.name, "member", h.s1[i] ?? "", h.s2[i] ?? "", v ?? "", v !== null, ""].join(",")))
       }
     }
