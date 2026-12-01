@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
-  CHECKS, REASON_GROUP_LABELS, checkCell, clusterGap, fmt, kmLabel, nextStepTitle, pct, sessionChecks, sessionWhy,
+  CHECKS, REASON_GROUP_LABELS, beside, checkCell, clusterGap, fmt, kmLabel, nextStepTitle, pct, sessionChecks, sessionWhy,
   shortNames, siteClusters, siteLabel, splitShort, verdictMeta, type SiteCluster,
 } from "@/lib/collocation"
 import { ROUTES } from "@/lib/navigation"
@@ -119,7 +119,8 @@ function causeRange(session: SessionDetail, cause: WhyCause): string | null {
   if (!values.length) return null
   const lo = Math.min(...values)
   const hi = Math.max(...values)
-  const span = lo === hi ? def.text(lo) : `${def.text(lo)} to ${def.text(hi).replace(/^(R²|r) /, "")}`
+  const t = session.targets
+  const span = lo === hi ? def.text(lo, t) : `${def.text(lo, t)} to ${def.text(hi, t).replace(/^(R²|r) /, "")}`
   return `${span}; ${def.target(session.targets)}`
 }
 
@@ -213,7 +214,7 @@ function GroupCheck({ reason, session }: { reason: Reason; session: SessionDetai
   if (reason.code === "failed_devices") target = "fails at a quarter"
   if (reason.code === "precision" && typeof reason.value === "number" && typeof reason.limit === "number") {
     const cv = reason.metric === "cv_pct"
-    value = cv ? `CV ${fmt(reason.value, 1)}%` : `SD ${fmt(reason.value, 1)} µg/m³`
+    value = cv ? `CV ${beside(reason.value, reason.limit)}%` : `SD ${beside(reason.value, reason.limit)} µg/m³`
     target = cv ? `at most ${reason.limit}%` : `at most ${reason.limit} µg/m³`
   }
   if (reason.code === "devices_apart" && placement) {

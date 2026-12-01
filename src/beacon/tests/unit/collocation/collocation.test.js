@@ -7,6 +7,7 @@ import { getDeviceNavSections } from "@/components/dashboard/nav-config"
 import {
   CHECKS,
   applicableChecks,
+  beside,
   calendarDate,
   checkCell,
   clusterGap,
@@ -511,4 +512,13 @@ test("next steps read as instructions", () => {
   assert.equal(nextStepTitle(cause("too_little_data", 2), false), "Restore power and network on 2 devices")
   assert.equal(nextStepTitle(cause("sensors_disagree", 1), false), "Check airqo_g5454's PM sensors")
   assert.equal(nextStepTitle(cause("far_from_reference", 3), false), "Recalibrate 3 devices against the reference")
+})
+
+test("values near a limit keep the decimals that show they miss it", () => {
+  assert.equal(beside(30.0455, 30), "30.05")
+  assert.equal(beside(74.98, 75), "74.98")
+  assert.equal(beside(66.05, 75), "66")
+  assert.equal(beside(75, 75), "75")
+  const device = placed("a", null, [{ code: "completeness", status: "fail" }], { completeness: { pct: 74.98 } })
+  assert.equal(checkCell(CHECKS[0], device, TARGETS).text, "74.98%")
 })

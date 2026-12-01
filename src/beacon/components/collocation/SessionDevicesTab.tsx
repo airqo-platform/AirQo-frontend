@@ -24,14 +24,14 @@ import {
 import { ROUTES } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
 import { CollocationApiError } from "@/services/collocation.service"
-import type { ReasonStatus, SessionDetail, SessionDevice, Verdict } from "@/types/collocation.types"
+import type { ReasonStatus, SessionDetail, SessionDevice, Targets, Verdict } from "@/types/collocation.types"
 
 type Filter = "all" | Verdict
 
 const CHECK_BY_CODE = new Map(CHECKS.map((c) => [c.code, c]))
 
 /** A row's failing and nearly failing checks, as chips: "Too little data · 66%". */
-function rowChips(device: SessionDevice): { key: string; status: ReasonStatus; text: string }[] {
+function rowChips(device: SessionDevice, targets: Targets): { key: string; status: ReasonStatus; text: string }[] {
   const r = device.result
   if (!r) return []
   const chips: { key: string; status: ReasonStatus; text: string }[] = []
@@ -40,7 +40,7 @@ function rowChips(device: SessionDevice): { key: string; status: ReasonStatus; t
     for (const reason of r.reasons.filter((x) => x.status === status)) {
       const def = CHECK_BY_CODE.get(reason.code)
       const value = def ? def.value(device) : null
-      const number = def && value !== null ? def.text(value) : splitShort(reason.short).value
+      const number = def && value !== null ? def.text(value, targets) : splitShort(reason.short).value
       const title = status === "warn" && def ? `${def.label} near the limit` : reasonTitle(reason)
       chips.push({ key: reason.code, status, text: number && status !== "na" ? `${title} · ${number}` : title })
     }
@@ -125,7 +125,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
               const r = d.result
               const name = d.device_name || d.device_id
               const expanded = open === d.device_id
-              const chips = rowChips(d)
+              const chips = rowChips(d, session.targets)
               const cell = (code: string) => {
                 const c = checkCell(CHECK_BY_CODE.get(code)!, d, session.targets)
                 return <span className={cn(c.status === "fail" || c.status === "warn" ? cn("font-semibold", STATUS_TEXT[c.status]) : undefined)}>{c.text}</span>

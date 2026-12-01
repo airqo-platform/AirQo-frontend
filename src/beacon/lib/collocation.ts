@@ -387,6 +387,13 @@ export function isStale(lastReadingAt: string | null | undefined, now: Date = ne
 /** EPA siting: a reference within 20 m (and the inlets 1 to 5 m apart) samples the same air. */
 export const NEAR_REFERENCE_METERS = 20
 
+/** A value with enough decimals that it doesn't read as the limit it misses: 74.98 beside 75, not 75. */
+export function beside(value: number, limit: number, digits = 1): string {
+  if (value === limit) return fmt(value, digits)
+  for (let d = digits; d <= 3; d++) if (fmt(value, d) !== fmt(limit, d)) return fmt(value, d)
+  return fmt(value, 4)
+}
+
 /** A number to at most `digits` decimals, without trailing zeros; a dash when missing. */
 export const fmt = (value: number | null | undefined, digits = 2): string =>
   value === null || value === undefined || Number.isNaN(value) ? "—" : String(parseFloat(Number(value).toFixed(digits)))
@@ -459,7 +466,8 @@ export interface CheckDef {
   section: "data" | "sensors" | "others" | "reference"
   target: (t: Targets) => string
   value: (d: SessionDevice) => number | null
-  text: (v: number) => string
+  /** The value as people read it; with targets, never rounded onto a limit it misses. */
+  text: (v: number, t?: Targets) => string
   gauge: (v: number, t: Targets) => GaugeSpec
 }
 
@@ -476,7 +484,7 @@ const centred = (v: number, half: number, scale: number): GaugeSpec => ({
 export const CHECKS: CheckDef[] = [
   { code: "completeness", column: "Data completeness", label: "Completeness", section: "data",
     target: (t) => `at least ${t.completeness_min_pct}%`,
-    value: (d) => d.result?.completeness?.pct ?? null, text: (v) => `${fmt(v, 1)}%`,
+    value: (d) => d.result?.completeness?.pct ?? null, text: (v, t) => `${t ? beside(v, t.completeness_min_pct) : fmt(v, 1)}%`,
     gauge: (v, t) => ({ fill: clamp(v), tick: clamp(t.completeness_min_pct) }) },
   { code: "intra_sensor_r", column: "Sensor 1 vs sensor 2", label: "Correlation", section: "sensors",
     target: (t) => `r at least ${t.intra_sensor.r_min}`,
@@ -515,7 +523,7 @@ export const CHECKS: CheckDef[] = [
     gauge: (v, t) => centred(v, t.reference.intercept_abs_max, Math.max(t.reference.intercept_abs_max / 0.6, Math.abs(v))) },
   { code: "reference_error", column: "Error vs the reference", label: "Error (RMSE)", section: "reference",
     target: (t) => `at most ${t.reference.rmse_max} µg/m³ or ${t.reference.nrmse_max_pct}%`,
-    value: (d) => d.result?.reference?.rmse ?? null, text: (v) => `${fmt(v, 1)} µg/m³`,
+    value: (d) => d.result?.reference?.rmse ?? null, text: (v, t) => `${t ? beside(v, t.reference.rmse_max) : fmt(v, 1)} µg/m³`,
     gauge: (v, t) => ({ fill: clamp((v / (t.reference.rmse_max * 2)) * 100), tick: 50 }) },
 ]
 
@@ -542,7 +550,7 @@ export function checkCell(def: CheckDef, device: SessionDevice, targets: Targets
     def,
     status: reason?.status ?? null,
     value,
-    text: value === null ? "—" : def.text(value),
+    text: value === null ? "—" : def.text(value, targets),
     gauge: value === null ? null : def.gauge(value, targets),
   }
 }
