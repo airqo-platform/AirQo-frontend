@@ -141,6 +141,16 @@ describe('sanitizeErrorForLogging', () => {
       );
     });
 
+    it.each([
+      'Basic dXNlcjpwYXNz',
+      'Token secret-token',
+      'Digest digest-token',
+    ])('redacts the complete Authorization value for %s', value => {
+      expect(sanitizeErrorForLogging(`Authorization: ${value}`).message).toBe(
+        'Authorization: [REDACTED]'
+      );
+    });
+
     it('redacts password and JWT values in primitive messages', () => {
       expect(
         sanitizeErrorForLogging('password: "private" JWT abc.def.ghi').message

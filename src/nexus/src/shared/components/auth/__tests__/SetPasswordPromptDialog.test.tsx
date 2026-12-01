@@ -4,10 +4,15 @@ import SetPasswordPromptDialog, {
   OPEN_SET_PASSWORD_PROMPT_EVENT,
 } from '../SetPasswordPromptDialog';
 
+const mockAuthState: {
+  sessionAuthMethods?: { password: boolean };
+  userAuthMethods?: { password: boolean };
+} = {};
+
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
     data: {
-      authMethods: { password: false },
+      authMethods: mockAuthState.sessionAuthMethods,
       user: { _id: 'test-user' },
     },
     status: 'authenticated',
@@ -17,6 +22,11 @@ jest.mock('next-auth/react', () => ({
 
 jest.mock('@/shared/hooks', () => ({
   useSetPassword: () => ({ trigger: jest.fn(), isMutating: false }),
+  useUser: () => ({
+    user: mockAuthState.userAuthMethods
+      ? { authMethods: mockAuthState.userAuthMethods }
+      : null,
+  }),
 }));
 
 jest.mock('@/shared/components/ui', () => ({
@@ -69,10 +79,12 @@ jest.mock('@/shared/lib/oauth-session', () => ({
   verifyBackendOAuthSession: jest.fn(),
 }));
 
-describe('SetPasswordPromptDialog timer behavior', () => {
+describe('SetPasswordPromptDialog auth state and timer behavior', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     sessionStorage.clear();
+    mockAuthState.sessionAuthMethods = { password: false };
+    mockAuthState.userAuthMethods = undefined;
   });
 
   afterEach(() => {
@@ -94,5 +106,19 @@ describe('SetPasswordPromptDialog timer behavior', () => {
       jest.advanceTimersByTime(5000);
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens from Redux auth methods when the session has not loaded them', () => {
+    mockAuthState.sessionAuthMethods = undefined;
+    mockAuthState.userAuthMethods = { password: false };
+
+    render(<SetPasswordPromptDialog />);
+
+    act(() => {
+      window.dispatchEvent(new Event(OPEN_SET_PASSWORD_PROMPT_EVENT));
+    });
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('New password')).toBeInTheDocument();
   });
 });

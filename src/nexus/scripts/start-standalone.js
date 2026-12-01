@@ -41,9 +41,9 @@ loadEnvConfig(projectRoot);
 
 const server = spawn(process.execPath, [serverPath], {
   cwd: projectRoot,
-  // Respect an explicit bind address (for example, 0.0.0.0); use loopback only
-  // when the environment does not configure HOSTNAME.
-  env: { ...process.env, HOSTNAME: process.env.HOSTNAME ?? 'localhost' },
+  // Match Next.js's network-accessible default while respecting an explicit
+  // bind address supplied by the deployment environment.
+  env: { ...process.env, HOSTNAME: process.env.HOSTNAME || '0.0.0.0' },
   stdio: 'inherit',
 });
 

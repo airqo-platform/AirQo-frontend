@@ -10,7 +10,7 @@ type SanitizedErrorLog = {
 const sanitizeSensitiveText = (value: string): string =>
   value
     .replace(
-      /(["']?)(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:Bearer|JWT)\s+[^\s,;]+|[^\s,;]+)/gi,
+      /(["']?)(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:[A-Za-z][A-Za-z0-9_-]*\s+)?[^\s,;]+)/gi,
       (
         _match,
         keyQuote: string,

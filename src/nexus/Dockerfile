@@ -14,6 +14,7 @@ RUN corepack enable \
 FROM node:24-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /root/.cache/node/corepack /root/.cache/node/corepack
 COPY . .
 
 RUN corepack enable \
