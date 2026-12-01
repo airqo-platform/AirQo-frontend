@@ -21,7 +21,8 @@ RUN corepack enable \
   && corepack prepare yarn@4.18.0 --activate
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN yarn build
+RUN node -e "const { loadEnvConfig } = require('@next/env'); loadEnvConfig(process.cwd()); const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim(); if (!token || !token.startsWith('pk.')) { console.error('Map configuration is missing or invalid for this build.'); process.exit(1); }" \
+  && yarn build
 
 
 # Deployment image, copy all the files and run next

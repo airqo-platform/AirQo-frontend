@@ -4,6 +4,7 @@ import * as React from 'react';
 import MapGL from 'react-map-gl/mapbox';
 import { cn } from '@/shared/lib/utils';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import { MapConfigurationFallback } from './MapConfigurationFallback';
 
 interface MapBoxProps {
   className?: string;
@@ -31,23 +32,7 @@ export const MapBox: React.FC<MapBoxProps> = ({
   const mapboxAccessToken = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
 
   if (!mapboxAccessToken) {
-    return (
-      <div
-        className={cn(
-          'flex items-center justify-center h-full bg-muted rounded-lg',
-          className
-        )}
-      >
-        <div className="text-center">
-          <p className="text-muted-foreground">
-            MapBox access token not configured
-          </p>
-          <p className="text-sm text-muted-foreground mt-1">
-            Please set NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN in your environment
-          </p>
-        </div>
-      </div>
-    );
+    return <MapConfigurationFallback className={className} style={style} />;
   }
 
   return (
