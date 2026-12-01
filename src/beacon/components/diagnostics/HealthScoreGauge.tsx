@@ -2,7 +2,7 @@
 
 import React from "react";
 import { LifecycleState } from "@/types/diagnostics";
-import { RefreshCw, Clock, CheckCircle2, AlertTriangle, AlertOctagon, XCircle, ShieldAlert, Sparkles } from "lucide-react";
+import { RefreshCw, Clock, CheckCircle2, AlertTriangle, Eye, Search, Wrench, Hammer, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface HealthScoreGaugeProps {
@@ -17,6 +17,10 @@ interface HealthScoreGaugeProps {
   className?: string;
 }
 
+/**
+ * Each state worded as the care it calls for. The codes are the API's; only the words people read
+ * changed, so partners see what to do next rather than a verdict on the device.
+ */
 export const getLifecycleConfig = (state: LifecycleState) => {
   switch (state) {
     case "HEALTHY":
@@ -29,71 +33,71 @@ export const getLifecycleConfig = (state: LifecycleState) => {
         textColor: "text-emerald-600",
         bgLight: "bg-emerald-50/60",
         icon: CheckCircle2,
-        description: "Optimal operation. All subsystems conform to baseline envelope.",
+        description: "Running well. Every part is within its normal range.",
       };
     case "DEGRADING":
       return {
-        label: "DEGRADING",
+        label: "EARLY SIGNS",
+        badgeClass: "bg-sky-50 text-sky-700 border-sky-300 ring-sky-600/20",
+        strokeColor: "#0ea5e9", // sky-500
+        gradientFrom: "#0ea5e9",
+        gradientTo: "#0284c7",
+        textColor: "text-sky-600",
+        bgLight: "bg-sky-50/60",
+        icon: Eye,
+        description: "Still working, but a reading is drifting. Worth planning a check before it reaches its limit.",
+      };
+    case "SUSPICIOUS":
+      return {
+        label: "NEEDS A CHECK",
         badgeClass: "bg-amber-50 text-amber-700 border-amber-300 ring-amber-600/20",
         strokeColor: "#f59e0b", // amber-500
         gradientFrom: "#f59e0b",
         gradientTo: "#d97706",
         textColor: "text-amber-600",
         bgLight: "bg-amber-50/60",
-        icon: AlertTriangle,
-        description: "Early wear / baseline drift detected. Monitor closely.",
+        icon: Search,
+        description: "A few readings look unusual. A check on the next visit will confirm what's going on.",
       };
-    case "SUSPICIOUS":
+    case "LIKELY_FAILURE":
       return {
-        label: "SUSPICIOUS",
+        label: "NEEDS A VISIT",
         badgeClass: "bg-orange-50 text-orange-700 border-orange-300 ring-orange-600/20",
         strokeColor: "#f97316", // orange-500
         gradientFrom: "#f97316",
         gradientTo: "#ea580c",
         textColor: "text-orange-600",
         bgLight: "bg-orange-50/60",
-        icon: ShieldAlert,
-        description: "Multiple anomalous symptoms or moderate-confidence diagnosis active.",
+        icon: Wrench,
+        description: "The diagnosis points to one part with good confidence. A visit to it will bring the device back to full health.",
       };
-    case "LIKELY_FAILURE":
+    case "FAILED":
       return {
-        label: "LIKELY FAILURE",
+        label: "NEEDS REPAIR",
         badgeClass: "bg-rose-50 text-rose-700 border-rose-300 ring-rose-600/20",
         strokeColor: "#e11d48", // rose-600
         gradientFrom: "#e11d48",
         gradientTo: "#be123c",
         textColor: "text-rose-600",
         bgLight: "bg-rose-50/60",
-        icon: AlertOctagon,
-        description: "High-confidence root cause identified. Remediation required.",
-      };
-    case "FAILED":
-      return {
-        label: "FAILED",
-        badgeClass: "bg-red-100 text-red-900 border-red-300 ring-red-700/20",
-        strokeColor: "#b91c1c", // red-700
-        gradientFrom: "#b91c1c",
-        gradientTo: "#7f1d1d",
-        textColor: "text-red-700",
-        bgLight: "bg-red-50/80",
-        icon: XCircle,
-        description: "Critical hardware breakdown or total telemetry outage.",
+        icon: Hammer,
+        description: "A part has stopped working or the device has gone quiet. A repair visit will get it reporting again.",
       };
     case "RECOVERING":
       return {
         label: "RECOVERING",
-        badgeClass: "bg-blue-50 text-blue-700 border-blue-300 ring-blue-600/20",
-        strokeColor: "#3b82f6", // blue-500
-        gradientFrom: "#3b82f6",
-        gradientTo: "#2563eb",
-        textColor: "text-blue-600",
-        bgLight: "bg-blue-50/60",
+        badgeClass: "bg-teal-50 text-teal-700 border-teal-300 ring-teal-600/20",
+        strokeColor: "#14b8a6", // teal-500
+        gradientFrom: "#14b8a6",
+        gradientTo: "#0d9488",
+        textColor: "text-teal-600",
+        bgLight: "bg-teal-50/60",
         icon: Sparkles,
-        description: "Post-maintenance recovery period. Verifying baseline stability.",
+        description: "Readings are improving after a low score. Watching them settle back to normal.",
       };
     case "NO_DATA":
       return {
-        label: "NO DATA",
+        label: "NOT REPORTING",
         badgeClass: "bg-slate-50 text-slate-600 border-slate-300 ring-slate-500/20",
         strokeColor: "#94a3b8", // slate-400
         gradientFrom: "#94a3b8",
@@ -101,11 +105,11 @@ export const getLifecycleConfig = (state: LifecycleState) => {
         textColor: "text-slate-500",
         bgLight: "bg-slate-50",
         icon: Clock,
-        description: "No telemetry was available in the evaluated window, so the device could not be scored.",
+        description: "No readings arrived in the evaluated window, so the device couldn't be checked.",
       };
     default:
       return {
-        label: "UNKNOWN",
+        label: "NOT CHECKED YET",
         badgeClass: "bg-gray-50 text-gray-700 border-gray-300",
         strokeColor: "#6b7280",
         gradientFrom: "#6b7280",
@@ -113,7 +117,7 @@ export const getLifecycleConfig = (state: LifecycleState) => {
         textColor: "text-gray-600",
         bgLight: "bg-gray-50",
         icon: AlertTriangle,
-        description: "Status pending evaluation.",
+        description: "Waiting for its first check.",
       };
   }
 };
