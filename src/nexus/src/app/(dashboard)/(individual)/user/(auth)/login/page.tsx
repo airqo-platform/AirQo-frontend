@@ -1,20 +1,13 @@
 'use client';
 
-import {
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import AuthLayout from '@/shared/layouts/AuthLayout';
 import SocialAuthSection from '@/shared/components/auth/SocialAuthSection';
 import SelectedEmailCard from '@/shared/components/auth/SelectedEmailCard';
 import { signIn } from 'next-auth/react';
 import { usePostHog } from 'posthog-js/react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Button, Input } from '@/shared/components/ui';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,14 +19,7 @@ import {
   redirectWithReload,
 } from '@/shared/lib/auth-redirect';
 import { CROSS_TAB_LOGIN_KEY } from '@/shared/hooks/useLogout';
-import { useCheckEmail } from '@/shared/hooks/useAuth';
 import { LoadingState } from '@/shared/components/ui/loading-state';
-import { Banner } from '@/shared/components/ui';
-import type { AuthMethods } from '@/shared/types/api';
-import {
-  SUPPORTED_SOCIAL_AUTH_PROVIDERS,
-  type SupportedSocialAuthProvider,
-} from '@/shared/lib/oauth-session';
 import { setPendingRegistrationEmail } from '@/shared/lib/registration-handoff';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 import { clearPendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
@@ -51,11 +37,8 @@ function LoginPageContent() {
   const posthog = usePostHog();
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'email' | 'password'>('email');
-  const [authMethods, setAuthMethods] = useState<AuthMethods | undefined>();
   const stepContainerRef = useRef<HTMLDivElement>(null);
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const { trigger: checkEmail, isMutating: isCheckingEmail } = useCheckEmail();
   const callbackUrl =
     normalizeCallbackUrl(searchParams.get('callbackUrl')) || '/user/home';
 
@@ -77,71 +60,35 @@ function LoginPageContent() {
   });
 
   const emailValue = (watch('email') || '').trim();
-  const showPassword = authMethods?.password !== false;
-  const linkedOAuthProviders = useMemo(
-    () =>
-      SUPPORTED_SOCIAL_AUTH_PROVIDERS.filter(
-        provider => authMethods?.[provider] === true
-      ) as SupportedSocialAuthProvider[],
-    [authMethods]
-  );
 
   useEffect(() => {
     if (step === 'email') {
       setFocus('email');
-    } else if (showPassword) {
-      setFocus('password');
     } else {
-      stepContainerRef.current?.focus();
+      setFocus('password');
     }
-  }, [setFocus, showPassword, step]);
+  }, [setFocus, step]);
 
   const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const isEmailValid = await trigger('email');
-    if (!isEmailValid || isCheckingEmail) {
+    if (!isEmailValid) {
       return;
     }
 
-    try {
-      const result = await checkEmail({ email: emailValue });
-
-      if (!result.exists) {
-        toast.info(
-          'Account not found',
-          'We could not find an account for this email. Redirecting you to registration.'
-        );
-        setPendingRegistrationEmail(emailValue);
-        router.push('/user/creation/individual/register');
-        return;
-      }
-
-      setAuthMethods(result.authMethods);
-      setStep('password');
-    } catch (error) {
-      const status =
-        typeof error === 'object' && error !== null && 'status' in error
-          ? (error as { status?: number }).status
-          : undefined;
-      if (status === 429) {
-        toast.error(
-          'Please try again shortly',
-          'We are temporarily limiting sign-in checks. Please wait a moment and try again.'
-        );
-      } else {
-        toast.error(
-          'Unable to continue',
-          'We could not check this email. Please try again.'
-        );
-      }
-    }
+    setStep('password');
   };
 
   const handleGoBack = () => {
     resetField('password');
-    setAuthMethods(undefined);
     setStep('email');
+  };
+
+  const handleRegisterClick = () => {
+    if (emailValue) {
+      setPendingRegistrationEmail(emailValue);
+    }
   };
 
   const onSubmit = async (data: LoginFormData) => {
@@ -181,8 +128,9 @@ function LoginPageContent() {
           result: 'failure',
           failure_category: failureCategory,
         });
-        let errorMessage = 'Login failed. Please try again.';
-        let errorTitle = 'Login Failed';
+        let errorMessage =
+          'Unable to sign in. Please check your details and try again.';
+        let errorTitle = 'Sign-in failed';
 
         // Map the generic error code to a user-friendly message
         if (res.error === 'CredentialsSignin') {
@@ -197,15 +145,6 @@ function LoginPageContent() {
           errorMessage =
             'There have been too many sign-in attempts. Please wait a moment and try again.';
           errorTitle = 'Please try again shortly';
-        } else if (res.error.includes('incorrect username or password')) {
-          errorMessage = 'Incorrect username or password';
-          errorTitle = 'Invalid Credentials';
-        } else if (res.error.includes('This endpoint does not exist')) {
-          errorMessage =
-            'Service temporarily unavailable. Please try again later.';
-          errorTitle = 'Service Unavailable';
-        } else if (res.error !== 'CredentialsSignin') {
-          errorMessage = res.error;
         }
 
         toast.error(errorTitle, errorMessage);
@@ -254,13 +193,8 @@ function LoginPageContent() {
             {...register('email')}
           />
 
-          <Button
-            type="submit"
-            fullWidth
-            loading={isCheckingEmail}
-            disabled={loading || isCheckingEmail}
-          >
-            {isCheckingEmail ? 'Checking...' : 'Continue'}
+          <Button type="submit" fullWidth disabled={loading}>
+            Continue
           </Button>
 
           <SocialAuthSection
@@ -275,6 +209,7 @@ function LoginPageContent() {
               <Link
                 href="/user/creation/individual/register"
                 className="text-blue-600"
+                onClick={handleRegisterClick}
               >
                 Register
               </Link>
@@ -289,7 +224,7 @@ function LoginPageContent() {
         >
           <SelectedEmailCard email={emailValue} onChangeEmail={handleGoBack} />
 
-          {showPassword ? (
+          <>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <Input
                 label="Password"
@@ -320,26 +255,12 @@ function LoginPageContent() {
                 {loading ? 'Signing in...' : 'Login'}
               </Button>
             </form>
-          ) : linkedOAuthProviders.length ? (
-            <>
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                This account uses a connected provider. Choose one below to
-                continue.
-              </p>
-              <SocialAuthSection
-                mode="login"
-                disabled={loading}
-                callbackUrl={callbackUrl}
-                providers={linkedOAuthProviders}
-              />
-            </>
-          ) : (
-            <Banner
-              severity="error"
-              title="No sign-in method available"
-              message="Please contact AirQo support to recover access to this account."
+            <SocialAuthSection
+              mode="login"
+              disabled={loading}
+              callbackUrl={callbackUrl}
             />
-          )}
+          </>
 
           <div className="w-full pt-0 text-center">
             <p className="text-sm">
@@ -347,6 +268,7 @@ function LoginPageContent() {
               <Link
                 href="/user/creation/individual/register"
                 className="text-blue-600"
+                onClick={handleRegisterClick}
               >
                 Register
               </Link>

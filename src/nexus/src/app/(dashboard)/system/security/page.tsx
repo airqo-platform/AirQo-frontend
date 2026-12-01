@@ -20,7 +20,6 @@ import { adminService } from '@/shared/services/adminService';
 import {
   getUserFriendlyErrorMessage,
   isForbiddenError,
-  isNotFoundError,
 } from '@/shared/utils/errorMessages';
 import { AccessDenied } from '@/shared/components/AccessDenied';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
@@ -87,6 +86,34 @@ const fetchAllFlaggedTokens = async () => {
   return results;
 };
 
+const isFlaggedTokenServiceUnavailable = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+
+  if (
+    'response' in error &&
+    error.response &&
+    typeof error.response === 'object'
+  ) {
+    const status =
+      'status' in error.response ? error.response.status : undefined;
+    if (typeof status === 'number') {
+      return status >= 500 && status < 600;
+    }
+  }
+
+  const code = 'code' in error ? error.code : undefined;
+  const name = 'name' in error ? error.name : undefined;
+  return (
+    code === 'ERR_NETWORK' ||
+    code === 'ECONNABORTED' ||
+    code === 'ETIMEDOUT' ||
+    code === 'TimeoutError' ||
+    name === 'TimeoutError'
+  );
+};
+
 interface StringListEditorProps {
   label: string;
   description: string;
@@ -128,9 +155,7 @@ const StringListEditor: React.FC<StringListEditorProps> = ({
                 maxLength={CIDR_RANGE_MAX}
               />
               {errors[index] && (
-                <p className="mt-1 text-sm text-destructive">
-                  {errors[index]}
-                </p>
+                <p className="mt-1 text-sm text-destructive">{errors[index]}</p>
               )}
             </div>
             {values.length > 1 && (
@@ -537,7 +562,7 @@ const SecurityPageContent: React.FC = () => {
       resolved: items.filter(item => item.resolved).length,
     };
   }, [flaggedTokens]);
-  const flaggedDataUnavailable = Boolean(flaggedError);
+  const flaggedDataUnavailable = isFlaggedTokenServiceUnavailable(flaggedError);
 
   const filteredBlockedRows = useMemo<BlockedAsnRow[]>(() => {
     const items = blockedAsns || [];
@@ -872,10 +897,12 @@ const SecurityPageContent: React.FC = () => {
     },
     {
       title: 'Flagged tokens',
-      value: flaggedDataUnavailable ? '—' : flaggedSummary.total,
+      value: flaggedError ? '—' : flaggedSummary.total,
       description: flaggedDataUnavailable
         ? 'Data unavailable'
-        : `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
+        : flaggedError
+          ? 'Unable to load data'
+          : `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
     },
   ];
 
@@ -1036,8 +1063,8 @@ const SecurityPageContent: React.FC = () => {
                 loading={flaggedLoading}
                 error={
                   flaggedError
-                    ? isNotFoundError(flaggedError)
-                      ? 'Flagged token monitoring is unavailable because its backend endpoint is not available.'
+                    ? flaggedDataUnavailable
+                      ? 'Flagged token data is temporarily unavailable.'
                       : getUserFriendlyErrorMessage(flaggedError)
                     : null
                 }

@@ -244,15 +244,15 @@ export class UserService {
     return data as UpdateUserDetailsResponse;
   }
 
-  // Update password - authenticated endpoint
+  // The backend derives the account from the authenticated session; do not
+  // send a target user ID.
   async updatePassword(
-    userId: string,
     passwordData: UpdatePasswordRequest
   ): Promise<UpdatePasswordResponse> {
     await this.ensureAuthenticated();
     const response = await this.authenticatedClient.put<
       UpdatePasswordResponse | ApiErrorResponse
-    >(`/users/updatePassword?id=${userId}`, passwordData);
+    >('/users/updatePassword', passwordData);
     const data = response.data;
 
     if ('success' in data && !data.success) {
@@ -269,7 +269,7 @@ export class UserService {
     await this.ensureAuthenticated();
     const response = await this.authenticatedClient.post<
       SetPasswordResponse | ApiErrorResponse
-    >('/users/setPassword?tenant=airqo', passwordData);
+    >('/users/setPassword', passwordData);
     const data = response.data;
 
     if ('success' in data && !data.success) {

@@ -50,20 +50,12 @@ const SecurityTab: React.FC = () => {
   const newPasswordValue = watch('newPassword');
 
   const onSubmit = async (data: SecurityFormData) => {
-    if (!user?.id) {
-      toast.error('User not found');
-      return;
-    }
-
     setLoading(true);
 
     try {
       await updatePassword({
-        userId: user.id,
-        passwordData: {
-          password: data.newPassword,
-          old_password: data.currentPassword,
-        },
+        password: data.newPassword,
+        old_password: data.currentPassword,
       });
 
       toast.success('Password changed successfully');

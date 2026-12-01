@@ -42,6 +42,42 @@ const extractSuccessData = <T extends { success?: boolean; message?: string }>(
   return data;
 };
 
+const getEmptyFlaggedTokensNotFoundResponse = (
+  error: unknown
+): GetFlaggedTokensResponse | null => {
+  if (
+    !error ||
+    typeof error !== 'object' ||
+    !('response' in error) ||
+    !error.response ||
+    typeof error.response !== 'object' ||
+    !('status' in error.response) ||
+    error.response.status !== 404 ||
+    !('data' in error.response)
+  ) {
+    return null;
+  }
+
+  const data = error.response.data;
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('flagged_tokens' in data) ||
+    !Array.isArray(data.flagged_tokens) ||
+    data.flagged_tokens.length !== 0
+  ) {
+    return null;
+  }
+
+  return {
+    message:
+      'message' in data && typeof data.message === 'string'
+        ? data.message
+        : 'No flagged token entries found',
+    flagged_tokens: [],
+  };
+};
+
 export class AdminService {
   private authenticatedClient: ApiClient;
 
@@ -271,9 +307,18 @@ export class AdminService {
       ? `/users/tokens/flagged-tokens?${query.toString()}`
       : '/users/tokens/flagged-tokens';
 
-    const response =
-      await this.authenticatedClient.get<GetFlaggedTokensResponse>(url);
-    return extractSuccessData(response.data, 'Failed to get flagged tokens');
+    try {
+      const response =
+        await this.authenticatedClient.get<GetFlaggedTokensResponse>(url);
+      return extractSuccessData(response.data, 'Failed to get flagged tokens');
+    } catch (error) {
+      const emptyResponse = getEmptyFlaggedTokensNotFoundResponse(error);
+      if (emptyResponse) {
+        return emptyResponse;
+      }
+
+      throw error;
+    }
   }
 
   async resolveFlaggedToken(
