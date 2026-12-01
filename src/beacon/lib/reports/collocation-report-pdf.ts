@@ -7,9 +7,10 @@ import type { Reason, SessionDetail, SessionSeries } from "@/types/collocation.t
 type Report = SessionDetail & { series_24h?: SessionSeries }
 
 const MARGIN = 14
+const LINE_HEIGHT = 4.2
 
-// The PDF's built-in font has no minus sign.
-const plain = (text: string) => text.replace(/\u2212/g, "-")
+// The PDF's built-in font has no minus sign and no ≥ or ≤.
+const plain = (text: string) => text.replace(/\u2212/g, "-").replace(/\u2265/g, ">=").replace(/\u2264/g, "<=")
 const reasonText = (r: Reason) => plain(`${reasonTitle(r)}${r.short ? ` (${r.short})` : ""}: ${r.message}`)
 
 /** A collocation session as a PDF: summary, per-device results, findings and the targets used. */
@@ -20,15 +21,22 @@ export function buildCollocationReportPdf(report: Report, generatedAt: Date = ne
 
   const heading = (text: string, size = 12) => {
     if (y > pdf.internal.pageSize.getHeight() - 30) { pdf.addPage(); y = MARGIN }
-    pdf.setFont("helvetica", "bold").setFontSize(size).text(text, MARGIN, y)
+    pdf.setFont("helvetica", "bold").setFontSize(size).text(plain(text), MARGIN, y)
     y += size * 0.5 + 2
   }
   const line = (text: string, size = 9) => {
     pdf.setFont("helvetica", "normal").setFontSize(size)
-    const wrapped = pdf.splitTextToSize(text, width - 2 * MARGIN)
-    if (y + wrapped.length * 4.2 > pdf.internal.pageSize.getHeight() - MARGIN) { pdf.addPage(); y = MARGIN }
-    pdf.text(wrapped, MARGIN, y)
-    y += wrapped.length * 4.2
+    const wrapped: string[] = pdf.splitTextToSize(plain(text), width - 2 * MARGIN)
+    const bottom = pdf.internal.pageSize.getHeight() - MARGIN
+    // A paragraph that fits on a page starts on a new one rather than splitting; a longer one
+    // breaks wherever a row would run past the bottom.
+    const height = wrapped.length * LINE_HEIGHT
+    if (y + height > bottom && height <= bottom - MARGIN) { pdf.addPage(); y = MARGIN }
+    for (const row of wrapped) {
+      if (y + LINE_HEIGHT > bottom) { pdf.addPage(); y = MARGIN }
+      pdf.text(row, MARGIN, y)
+      y += LINE_HEIGHT
+    }
   }
   const table = (head: string[], body: (string | number)[][]) => {
     autoTable(pdf, {

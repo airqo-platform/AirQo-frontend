@@ -163,12 +163,14 @@ function groupCauses(session: SessionDetail, status: ReasonStatus): WhyCause[] {
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
-/** Why the session got its verdict: the API's account, or one rebuilt from the devices' reasons for older results. */
+/** Why the session got its verdict: the API's account, or one rebuilt from the devices' reasons for older
+ * results. Null when there is no result or no verdict yet, so the caller shows its no-result state. */
 export function sessionWhy(session: SessionDetail): SessionWhy | null {
   const result = session.result
   if (!result) return null
   if (result.why) return result.why
   const verdict = result.verdict
+  if (!verdict) return null
   const total = session.devices.filter((d) => d.result).length
   const causes = groupCauses(session, "fail")
   const warnings = groupCauses(session, "warn")
@@ -280,8 +282,11 @@ export function validateWizard(state: WizardState, now: Date = new Date()): Reco
   if (!state.allDevices && state.deviceIds.length === 0) errors.devices.push("Choose at least one device.")
   if (state.sameLocation) {
     const hasPoint = state.latitude !== null && state.longitude !== null
-    if (state.latitude !== null && (state.latitude < -90 || state.latitude > 90)) errors.location.push("Latitude must be between -90 and 90.")
-    if (state.longitude !== null && (state.longitude < -180 || state.longitude > 180)) errors.location.push("Longitude must be between -180 and 180.")
+    // Text that isn't a number arrives as NaN, which no bounds comparison rejects.
+    if (state.latitude !== null && !(Number.isFinite(state.latitude) && state.latitude >= -90 && state.latitude <= 90))
+      errors.location.push("Latitude must be a number between -90 and 90.")
+    if (state.longitude !== null && !(Number.isFinite(state.longitude) && state.longitude >= -180 && state.longitude <= 180))
+      errors.location.push("Longitude must be a number between -180 and 180.")
     if (!hasPoint && (state.latitude !== null || state.longitude !== null)) errors.location.push("Enter both latitude and longitude.")
   }
   if (state.referenceIds.length > 3) errors.reference.push("Choose at most 3 reference monitors.")
@@ -388,6 +393,34 @@ export const fmt = (value: number | null | undefined, digits = 2): string =>
 
 export const pct = (value: number | null | undefined, digits = 0): string =>
   value === null || value === undefined ? "—" : `${Number(value).toFixed(digits)}%`
+
+// ── Dates in the viewer's time zone ──────────────────────────────────────────
+// A datetime-local input has no time zone: it shows and takes the viewer's clock. The API takes
+// and sends ISO instants in UTC, so these convert between the two.
+
+const pad2 = (n: number) => String(n).padStart(2, "0")
+
+/** An ISO instant as a datetime-local value on the viewer's clock: "2026-01-15T15:00". Empty when missing. */
+export function toLocalInputValue(iso: string | null | undefined): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ""
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+
+/** A datetime-local value, read on the viewer's clock, as an ISO instant in UTC. Null when empty or invalid. */
+export function fromLocalInputValue(value: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value || "")
+  if (!m) return null
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0))
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+
+/** A calendar day ("2026-01-15") as local midnight, so formatting it shows that same day in any time zone. */
+export function calendarDate(day: string): Date {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number)
+  return new Date(y, m - 1, d)
+}
 
 export function sessionPeriod(start: string | null, end: string | null, ended: string | null): string {
   const f = (d: string) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })

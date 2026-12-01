@@ -7,11 +7,13 @@ import { getDeviceNavSections } from "@/components/dashboard/nav-config"
 import {
   CHECKS,
   applicableChecks,
+  calendarDate,
   checkCell,
   clusterGap,
   deviceDayRows,
   distanceLabel,
   fmt,
+  fromLocalInputValue,
   isStale,
   kmLabel,
   matrixColor,
@@ -29,6 +31,7 @@ import {
   siteClusters,
   siteLabel,
   splitShort,
+  toLocalInputValue,
   validateWizard,
   verdictMeta,
   verdictReasons,
@@ -89,6 +92,28 @@ test("wizard validation", () => {
   assert.match(validateWizard({ ...base, startMode: "past", startAt: null }, now).basics[0], /when the session starts/)
   assert.match(validateWizard({ ...base, endMode: "date" }, now).basics[0], /leave it open/)
   assert.deepEqual(validateWizard({ ...base, allDevices: true, deviceIds: [] }, now).devices, [])
+  // Pasted text that isn't a number arrives as NaN and must not pass as a point.
+  assert.deepEqual(validateWizard({ ...base, latitude: Number("north"), longitude: 32.5 }, now).location, ["Latitude must be a number between -90 and 90."])
+  assert.deepEqual(validateWizard({ ...base, latitude: 0.3, longitude: Number.POSITIVE_INFINITY }, now).location, ["Longitude must be a number between -180 and 180."])
+  assert.deepEqual(validateWizard({ ...base, latitude: -90, longitude: 180 }, now).location, [])
+  assert.deepEqual(validateWizard({ ...base, latitude: 0.3, longitude: null }, now).location, ["Enter both latitude and longitude."])
+})
+
+test("date inputs show and take the viewer's clock and send UTC", (t) => {
+  const zone = process.env.TZ
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
+  process.env.TZ = "America/New_York"
+  assert.equal(toLocalInputValue("2026-01-15T17:00:00Z"), "2026-01-15T12:00")
+  assert.equal(fromLocalInputValue("2026-01-15T12:00"), "2026-01-15T17:00:00.000Z")
+  assert.equal(calendarDate("2026-01-15").getDate(), 15)
+  process.env.TZ = "Africa/Nairobi"
+  assert.equal(toLocalInputValue("2026-01-15T09:00:00Z"), "2026-01-15T12:00")
+  assert.equal(fromLocalInputValue(toLocalInputValue("2026-01-15T09:00:00Z")), "2026-01-15T09:00:00.000Z")
+  assert.equal(calendarDate("2026-01-15").getDate(), 15)
+  assert.equal(toLocalInputValue(null), "")
+  assert.equal(toLocalInputValue("not a date"), "")
+  assert.equal(fromLocalInputValue(""), null)
+  assert.equal(fromLocalInputValue("2026-01"), null)
 })
 
 test("series shaping", () => {
@@ -159,6 +184,17 @@ test("API errors carry the lists the API sends", async () => {
   assert.equal(validation.message, "bad name")
   const empty = await parseError(new Response("oops", { status: 500 }), "Failed")
   assert.equal(empty.message, "Failed (500)")
+})
+
+test("Retry-After as an HTTP date becomes seconds, never NaN", async () => {
+  const limited = (header, body = {}) => parseError(new Response(JSON.stringify(body), { status: 429, headers: { "Retry-After": header } }), "x")
+  const soon = new Date(Date.now() + 90_000).toUTCString()
+  const wait = (await limited(soon)).retryAfter
+  assert.ok(wait >= 88 && wait <= 91, String(wait))
+  const past = (await limited("Wed, 21 Oct 2026 07:28:00 GMT")).retryAfter
+  assert.ok(Number.isFinite(past) && past >= 0, String(past))
+  assert.equal((await limited("soon", { retry_after: 30 })).retryAfter, 30)
+  assert.equal((await limited("soon")).retryAfter, null)
 })
 
 // ── Navigation ───────────────────────────────────────────────────────────────
@@ -285,6 +321,15 @@ test("mock: a period that has already ended is analysed straight away and frees 
   assert.ok(created.body.session.ended_at)
 })
 
+test("the PDF report breaks a paragraph longer than a page across pages", async () => {
+  const { buildCollocationReportPdf } = await import("@/lib/reports/collocation-report-pdf")
+  const report = (await call("GET", "sessions/col-1/report", manager)).body.report
+  const short = buildCollocationReportPdf(report).getNumberOfPages()
+  const long = { ...report, result: { ...report.result, data_notes: [Array.from({ length: 3000 }, (_, i) => `word${i}`).join(" ")] } }
+  // About 3000 words wrap to well over 100 rows, several pages' worth.
+  assert.ok(buildCollocationReportPdf(long).getNumberOfPages() >= short + 3)
+})
+
 test("reasons read as what they mean, even from older results", () => {
   assert.equal(reasonTitle({ code: "completeness", group: "completeness", status: "fail", title: "Too little data", message: "m" }), "Too little data")
   assert.equal(reasonTitle({ code: "inter_device_r2", group: "inter_device", status: "fail", message: "R² against the other devices 0.2." }), "Doesn't follow the other devices")
@@ -324,6 +369,8 @@ test("a session says why it failed, grouped by cause", () => {
   assert.equal(sessionWhy({ ...session, result: { ...session.result, why: fromApi } }), fromApi)
   assert.equal(sessionWhy({ devices: [], result: null }), null)
   assert.equal(sessionWhy({ devices: [], result: { verdict: "pass", session_reasons: [] } }).headline, "Passed: every device met its targets.")
+  // No verdict is not a pass: the caller shows its no-result state.
+  assert.equal(sessionWhy({ devices: [], result: { verdict: null, session_reasons: [] } }), null)
 })
 
 const site = (name, city, latitude, longitude, region = null) => ({ site_id: name, name, city, region, latitude, longitude })

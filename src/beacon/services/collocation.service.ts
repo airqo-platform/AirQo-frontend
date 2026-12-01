@@ -65,6 +65,17 @@ const query = (params: Record<string, string | number | boolean | null | undefin
   return s ? `?${s}` : ""
 }
 
+/** Seconds to wait: the Retry-After header as seconds or as an HTTP date, else the body's `retry_after`. */
+function retryAfterSeconds(header: string | null, fromBody: unknown, now = Date.now()): number | null {
+  const value = header?.trim()
+  if (value) {
+    if (/^\d+$/.test(value)) return Number(value)
+    const at = Date.parse(value)
+    if (!Number.isNaN(at)) return Math.max(0, Math.ceil((at - now) / 1000))
+  }
+  return typeof fromBody === "number" && Number.isFinite(fromBody) ? fromBody : null
+}
+
 export async function parseError(res: Response, fallback: string): Promise<CollocationApiError> {
   let body: any = null
   try {
@@ -72,8 +83,7 @@ export async function parseError(res: Response, fallback: string): Promise<Collo
   } catch {
     body = null
   }
-  const retryHeader = res.headers.get("Retry-After")
-  const retryAfter = retryHeader ? Number(retryHeader) : typeof body?.retry_after === "number" ? body.retry_after : null
+  const retryAfter = retryAfterSeconds(res.headers.get("Retry-After"), body?.retry_after)
   const detail = body?.detail
   if (detail && typeof detail === "object" && !Array.isArray(detail)) {
     return new CollocationApiError(String(detail.message || fallback), res.status, detail, retryAfter)
