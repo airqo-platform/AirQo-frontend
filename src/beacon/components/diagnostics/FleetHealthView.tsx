@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AqActivity,
   AqAlertTriangle,
   AqArrowRight,
   AqCalendar,
@@ -11,6 +12,7 @@ import {
   AqChevronDown,
   AqChevronRight,
   AqChevronUp,
+  AqClock,
   AqPlayCircle,
   AqRefreshCw01,
   AqSearchSm,
@@ -19,8 +21,11 @@ import { DailyRunDialog } from "@/components/diagnostics/DailyRunDialog";
 import {
   DiagnosisDayPicker,
   DistributionList,
+  ImpactChip,
   LIFECYCLE_BAR_CLASSES,
+  LikelyCauseNote,
   NewPill,
+  NotReportingPill,
   NewVsPersistingBar,
   NewVsPersistingLegend,
   ScorePill,
@@ -39,11 +44,12 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFleetDailySummary, useFleetDayIssues } from "@/hooks/use-fleet-health";
-import { groupFleetIssues, issueAgeBuckets, subsystemNoun } from "@/lib/fleet-health";
+import { devicesByImpact, groupFleetIssues, issueAgeBuckets, silentDeviceIds, subsystemNoun } from "@/lib/fleet-health";
 import type { FleetIssueGroup } from "@/lib/fleet-health";
 import { ROUTES } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { LifecycleState } from "@/types/diagnostics";
+import type { IssueImpact } from "@/types/diagnostics";
 
 const LIFECYCLE_STATES: LifecycleState[] = ["HEALTHY", "DEGRADING", "SUSPICIOUS", "LIKELY_FAILURE", "FAILED", "NO_DATA"];
 const TYPES_SHOWN = 4;
@@ -68,9 +74,10 @@ interface FleetHealthViewProps {
 }
 
 /**
- * Daily device health for a group as a fix queue: the day's issues grouped by the part of the device
- * they concern, most critical first, each with the devices to visit first. The selected day lives in
- * the URL (`?date=`) so it survives a visit to an issue list and back.
+ * Daily device health for a group as a care plan: what is running well, what the findings mean for
+ * the data, then the suggested maintenance grouped by the part of the device it concerns, most urgent
+ * first, each with its next step and the devices to visit first. The selected day lives in the URL
+ * (`?date=`) so it survives a visit to a findings list and back.
  */
 export function FleetHealthView({ group, canManage, title, description, basePath }: FleetHealthViewProps) {
   const router = useRouter();
@@ -90,6 +97,12 @@ export function FleetHealthView({ group, canManage, title, description, basePath
 
   const groups = useMemo(() => groupFleetIssues(issues || [], summary?.worst_devices), [issues, summary?.worst_devices]);
   const ages = useMemo(() => issueAgeBuckets(issues || []), [issues]);
+  const silentIds = useMemo(() => silentDeviceIds(summary?.worst_devices), [summary?.worst_devices]);
+  // Older API versions don't count devices by impact; the day's findings give the same numbers
+  const impactCounts = useMemo(
+    () => summary?.devices_by_impact ?? (issues ? devicesByImpact(issues) : null),
+    [summary?.devices_by_impact, issues],
+  );
   const setDate = (date: string) => {
     setOpenGroup(null);
     router.replace(date ? `${basePath}?date=${date}` : basePath, { scroll: false });
@@ -189,27 +202,31 @@ export function FleetHealthView({ group, canManage, title, description, basePath
         </Card>
       ) : summary ? (
         <>
-          <Card data-tour="fleet-summary" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-            <Stat label="Devices diagnosed" value={summary.devices_diagnosed} />
-            <Stat
-              label="With issues"
-              value={summary.devices_with_issues}
-              unit={`${Math.round((summary.devices_with_issues / summary.devices_diagnosed) * 100)}%`}
-            />
-            <Stat label="Average health score" value={summary.average_health_score ?? "—"} unit="/ 100" />
-            <Stat label="New issues" value={summary.new_issue_count} note="since the day before" />
-            <Stat label="Resolved issues" value={summary.resolved_issue_count} note="since the day before" />
-          </Card>
+          <SummaryStrip
+            diagnosed={summary.devices_diagnosed}
+            withIssues={summary.devices_with_issues}
+            averageScore={summary.average_health_score}
+            resolved={summary.resolved_issue_count}
+            recovered={summary.devices_recovered}
+            caughtEarly={summary.devices_with_new_issues}
+            newIssues={summary.new_issue_count}
+          />
+
+          <DataMeaningCard
+            withIssues={summary.devices_with_issues}
+            impactCounts={impactCounts}
+            impactHref={(impact) => issuesHref({ impact })}
+          />
 
           <div className="flex flex-col xl:flex-row gap-5 items-start">
             <section data-tour="fleet-queue" aria-labelledby="fix-queue-title" className="flex-1 min-w-0 w-full space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 id="fix-queue-title" className="text-lg font-semibold text-foreground">
-                  What to fix
+                  Recommended maintenance
                 </h2>
                 {issues && groups.length > 0 && (
                   <span className="text-sm text-muted-foreground">
-                    {plural(issues.length, "issue")} in {plural(groups.length, "group")} · most critical and high first
+                    {plural(issues.length, "finding")} in {plural(groups.length, "area")} · most urgent first
                   </span>
                 )}
               </div>
@@ -219,7 +236,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                 Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-lg" />)
               ) : issuesQuery.isError ? (
                 <Card className="p-6 text-center">
-                  <p className="text-sm text-foreground font-medium">The day&apos;s issues could not be loaded.</p>
+                  <p className="text-sm text-foreground font-medium">The day&apos;s findings could not be loaded.</p>
                   <p className="text-sm text-muted-foreground mt-1">{(issuesQuery.error as Error)?.message}</p>
                   <Button variant="outline" onClick={() => issuesQuery.refetch()} className="mt-3 gap-2">
                     <AqRefreshCw01 className="h-4 w-4" />
@@ -229,7 +246,8 @@ export function FleetHealthView({ group, canManage, title, description, basePath
               ) : groups.length === 0 ? (
                 <Card className="p-10 text-center">
                   <AqCheckCircle className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-foreground">No issues were found on this day.</p>
+                  <p className="text-sm font-medium text-foreground">Every device passed its checks on this day.</p>
+                  <p className="text-sm text-muted-foreground mt-1">Nothing needs a visit.</p>
                 </Card>
               ) : (
                 groups.map((issueGroup, groupIndex) => (
@@ -239,6 +257,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                       open={openGroup === issueGroup.subsystem}
                       onToggle={() => setOpenGroup(openGroup === issueGroup.subsystem ? null : issueGroup.subsystem)}
                       lowestScoringTotal={summary.worst_devices.length}
+                      silentIds={silentIds}
                       listHref={issuesHref({ subsystem: issueGroup.subsystem })}
                     />
                   </div>
@@ -254,7 +273,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                   className="flex flex-wrap items-center gap-3"
                 >
                   <label htmlFor="fleet-search" className="basis-full text-sm font-semibold text-foreground">
-                    Find a device or issue
+                    Find a device or finding
                   </label>
                   <div className="relative flex-1 min-w-[16rem]">
                     <AqSearchSm className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -272,7 +291,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                   </Button>
                   {issues && issues.length > 0 && (
                     <Link href={issuesHref()} className="text-sm font-medium text-primary hover:underline">
-                      All {issues.length} issues
+                      All {issues.length} findings
                     </Link>
                   )}
                 </form>
@@ -281,7 +300,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
 
             <aside className="w-full xl:w-80 shrink-0 space-y-5">
               {issues && issues.length > 0 && (
-                <SidePanel title="How long issues have lasted" note="Days in a row each issue has been found">
+                <SidePanel title="How long findings have been open" note="Days in a row each one has been found">
                   <DistributionList
                     max={Math.max(...ages.map((age) => age.count))}
                     rows={ages.map((age, index) => ({
@@ -295,7 +314,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                 </SidePanel>
               )}
 
-              <SidePanel title="Device state" note="From each device's health score">
+              <SidePanel title="Device status" note="From each device's health score">
                 <DistributionList
                   max={summary.devices_diagnosed}
                   rows={lifecycleStates.map((state) => ({
@@ -307,7 +326,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
                 />
               </SidePanel>
 
-              <SidePanel title="Worst issue per device" note="Each device counted once, by its most severe issue">
+              <SidePanel title="Priority per device" note="Each device counted once, by its most urgent finding">
                 <DistributionList
                   max={summary.devices_diagnosed}
                   rows={severitySegments(summary.max_severity_counts || {}, true).map((segment) => ({
@@ -347,20 +366,165 @@ export function FleetHealthView({ group, canManage, title, description, basePath
   );
 }
 
-const Stat: React.FC<{ label: string; value: React.ReactNode; unit?: string; note?: string }> = ({
-  label,
-  value,
-  unit,
-  note,
-}) => (
+const Stat: React.FC<{
+  label: string;
+  value: React.ReactNode;
+  unit?: string;
+  note?: string;
+  positive?: boolean;
+}> = ({ label, value, unit, note, positive = false }) => (
   <div className="px-5 py-4">
     <div className="text-xs font-medium text-muted-foreground">{label}</div>
-    <div className="mt-0.5 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+    <div
+      className={cn(
+        "mt-0.5 text-2xl font-bold tracking-tight tabular-nums",
+        positive ? "text-emerald-700 dark:text-emerald-400" : "text-foreground",
+      )}
+    >
       {value}
       {unit && <span className="ml-1.5 text-sm font-medium tracking-normal text-muted-foreground">{unit}</span>}
     </div>
     {note && <div className="text-xs text-muted-foreground">{note}</div>}
   </div>
+);
+
+interface SummaryStripProps {
+  diagnosed: number;
+  withIssues: number;
+  averageScore?: number | null;
+  resolved: number;
+  /** Missing from older API versions. */
+  recovered?: number;
+  /** Devices with a new finding; missing from older API versions, which give only `newIssues`. */
+  caughtEarly?: number;
+  newIssues: number;
+}
+
+/** The day at a glance: how many devices were diagnosed, what needs care and what got better. */
+function SummaryStrip({
+  diagnosed,
+  withIssues,
+  averageScore,
+  resolved,
+  recovered,
+  caughtEarly,
+  newIssues,
+}: SummaryStripProps) {
+  return (
+    <Card data-tour="fleet-summary" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      <Stat label="Devices diagnosed" value={diagnosed} />
+      <Stat
+        label="Suggested care"
+        value={withIssues}
+        note={withIssues === 1 ? "device with a next step" : "devices with a next step"}
+      />
+      <Stat label="Average health" value={averageScore ?? "—"} unit="/ 100" />
+      <Stat
+        label="Resolved since the day before"
+        value={resolved}
+        note={recovered ? `${plural(recovered, "device")} back to all clear` : resolved === 1 ? "finding" : "findings"}
+        positive={resolved > 0}
+      />
+      {caughtEarly !== undefined ? (
+        <Stat
+          label="Caught early"
+          value={caughtEarly}
+          note={caughtEarly === 1 ? "device with a new finding" : "devices with a new finding"}
+        />
+      ) : (
+        <Stat label="Caught early" value={newIssues} note={newIssues === 1 ? "new finding" : "new findings"} />
+      )}
+    </Card>
+  );
+}
+
+const has = (count: number) => (count === 1 ? "has" : "have");
+
+interface DataMeaningCardProps {
+  withIssues: number;
+  /** Null while the day's findings load on an API version that doesn't count devices by impact. */
+  impactCounts: Partial<Record<IssueImpact, number>> | null;
+  impactHref: (impact: IssueImpact) => string;
+}
+
+/**
+ * Says which devices' data the findings touch and how: sensor findings can affect accuracy, power and
+ * connection findings mainly mean missing hours. Partners read this to know what they can rely on.
+ * Nothing to say on a day without findings, or while an older API's findings are still loading.
+ */
+function DataMeaningCard({ withIssues, impactCounts, impactHref }: DataMeaningCardProps) {
+  if (!impactCounts || withIssues === 0) return null;
+  const accuracy = impactCounts.accuracy ?? 0;
+  const gaps = impactCounts.gaps ?? 0;
+  const other = impactCounts.other ?? 0;
+  return (
+    <Card data-tour="fleet-data" className="p-5 space-y-3">
+      <h2 className="text-base font-semibold text-foreground">What this means for your data</h2>
+      <ul className="grid gap-4 md:grid-cols-2">
+        <DataMeaningRow
+          icon={AqActivity}
+          className={accuracy > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}
+          href={accuracy > 0 ? impactHref("accuracy") : undefined}
+          linkLabel="See which"
+        >
+          {accuracy > 0 ? (
+            <>
+              <strong className="font-semibold">{plural(accuracy, "device")}</strong> {has(accuracy)} sensor findings
+              that can affect accuracy. {accuracy === 1 ? "Its" : "Their"} readings are worth a second look until a
+              check clears them.
+            </>
+          ) : (
+            <>No finding affects reading accuracy: the readings that arrived can be used as usual.</>
+          )}
+        </DataMeaningRow>
+        <DataMeaningRow
+          icon={AqClock}
+          className="text-sky-600 dark:text-sky-400"
+          href={gaps > 0 ? impactHref("gaps") : undefined}
+          linkLabel="See which"
+        >
+          {gaps > 0 ? (
+            <>
+              <strong className="font-semibold">{plural(gaps, "device")}</strong> {has(gaps)} power or connection
+              findings. These mainly cause gaps, so expect some missing hours.
+            </>
+          ) : (
+            <>No power or connection findings: no gaps expected from them.</>
+          )}
+        </DataMeaningRow>
+      </ul>
+      {other > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {plural(other, "device")} also {has(other)} other maintenance findings.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+type IconComponent = React.ComponentType<{ className?: string }>;
+
+const DataMeaningRow: React.FC<{
+  icon: IconComponent;
+  className: string;
+  href?: string;
+  linkLabel?: string;
+  children: React.ReactNode;
+}> = ({ icon: Icon, className, href, linkLabel, children }) => (
+  <li className="flex gap-3 text-sm text-foreground">
+    <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", className)} aria-hidden="true" />
+    <span>
+      {children}
+      {href && linkLabel && (
+        <>
+          {" "}
+          <Link href={href} className="font-medium text-primary hover:underline whitespace-nowrap">
+            {linkLabel}
+          </Link>
+        </>
+      )}
+    </span>
+  </li>
 );
 
 const SidePanel: React.FC<{ title: string; note: string; children: React.ReactNode }> = ({ title, note, children }) => (
@@ -379,10 +543,12 @@ interface FleetGroupCardProps {
   onToggle: () => void;
   /** How many lowest-scoring devices the day's summary lists. */
   lowestScoringTotal: number;
+  /** Lowest-scoring devices that sent nothing that day. */
+  silentIds: Set<string>;
   listHref: string;
 }
 
-function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }: FleetGroupCardProps) {
+function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, silentIds, listHref }: FleetGroupCardProps) {
   const panelId = `fleet-group-${group.subsystem || "other"}`;
   const segments = severitySegments(group.severityCounts);
   const severityText = segments
@@ -405,10 +571,13 @@ function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }:
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-base font-semibold text-foreground">{group.label}</span>
-            {group.newDeviceCount > 0 && <NewPill>{group.newDeviceCount} with new issues</NewPill>}
+            {group.newDeviceCount > 0 && <NewPill>{group.newDeviceCount} new today</NewPill>}
+            {group.impacts.map((impact) => (
+              <ImpactChip key={impact} impact={impact} />
+            ))}
           </span>
           <span className="block text-sm text-muted-foreground">
-            {plural(group.deviceCount, "device")} · {plural(group.issueCount, "issue")}
+            {plural(group.deviceCount, "device")} · {plural(group.issueCount, "finding")}
           </span>
         </span>
         <span className="order-last w-full space-y-1.5 sm:order-none sm:w-72">
@@ -424,20 +593,24 @@ function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }:
         >
           {open ? <AqChevronUp className="h-4 w-4" /> : <AqChevronDown className="h-4 w-4" />}
         </span>
+        {/* Its own line, under the name, so the step reads in full at any width */}
+        {group.action && (
+          <span className="order-last block w-full text-sm text-foreground sm:pl-14">
+            <span className="font-medium">Next step:</span> {group.action}
+          </span>
+        )}
       </button>
 
       {open && (
         <div id={panelId} className="border-t border-border">
           {group.likelyCauseDeviceCount > 0 && (
-            <p className="mx-5 mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-              <strong className="font-semibold">
-                {likelyCauseText(group.likelyCauseDeviceCount, lowestScoringTotal, noun)}
-              </strong>
-            </p>
+            <LikelyCauseNote className="mx-5 mt-4">
+              {likelyCauseText(group.likelyCauseDeviceCount, lowestScoringTotal, noun)}
+            </LikelyCauseNote>
           )}
 
           <div className="flex items-baseline justify-between px-5 pt-4">
-            <h3 className="text-sm font-semibold text-foreground">Issue types</h3>
+            <h3 className="text-sm font-semibold text-foreground">What we noticed</h3>
             <NewVsPersistingLegend />
           </div>
           <ul className="px-5">
@@ -446,7 +619,10 @@ function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }:
                 key={type.title}
                 className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-x-4 gap-y-2 border-b border-border/60 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(4rem,11rem)_6rem]"
               >
-                <span className="text-sm font-medium text-foreground">{type.title}</span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-foreground">{type.title}</span>
+                  {type.action && <span className="block text-xs text-muted-foreground">{type.action}</span>}
+                </span>
                 {/* Under the title on phones, between the title and the counts from sm up */}
                 <span className="order-last col-span-2 sm:order-none sm:col-span-1">
                   <NewVsPersistingBar count={type.deviceCount} newCount={type.newDeviceCount} scale={group.deviceCount} />
@@ -462,13 +638,13 @@ function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }:
           </ul>
           {group.types.length > TYPES_SHOWN && (
             <p className="px-5 pt-2 text-sm text-muted-foreground">
-              {plural(group.types.length - TYPES_SHOWN, "more issue type")}
+              {plural(group.types.length - TYPES_SHOWN, "more kind of finding", "more kinds of finding")}
             </p>
           )}
 
           <div className="flex items-baseline justify-between px-5 pt-5">
-            <h3 className="text-sm font-semibold text-foreground">Visit first</h3>
-            <span className="text-xs text-muted-foreground">Lowest health score, then most severe</span>
+            <h3 className="text-sm font-semibold text-foreground">Suggested visit order</h3>
+            <span className="text-xs text-muted-foreground">Most in need of care first</span>
           </div>
           <ul className="px-5">
             {group.devices.slice(0, DEVICES_SHOWN).map((device) => {
@@ -488,16 +664,18 @@ function FleetGroupCard({ group, open, onToggle, lowestScoringTotal, listHref }:
                       {device.deviceName}
                     </Link>
                     <span className="block truncate text-xs text-muted-foreground" title={fact}>
-                      {plural(device.issues.length, `${noun} issue`)} · {fact}
+                      {plural(device.issues.length, `${noun} finding`)} · {fact}
                     </span>
                   </span>
-                  {device.healthScore !== null ? (
+                  {silentIds.has(device.deviceId) ? (
+                    <NotReportingPill />
+                  ) : device.healthScore !== null ? (
                     <ScorePill score={device.healthScore} />
                   ) : (
                     <SeverityPill severity={device.worstSeverity} />
                   )}
                   <Button asChild variant="outline" size="sm" className="h-8 text-primary">
-                    <Link href={deviceDiagnosticsHref(device.deviceId, device.deviceName)}>Inspect</Link>
+                    <Link href={deviceDiagnosticsHref(device.deviceId, device.deviceName)}>Open</Link>
                   </Button>
                 </li>
               );

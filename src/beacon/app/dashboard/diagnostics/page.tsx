@@ -15,7 +15,7 @@ export default function FleetDiagnosticsPage() {
             canManage
             basePath={ROUTES.DIAGNOSTICS}
             title="Fleet Health"
-            description="What the nightly diagnosis found across the fleet, grouped by the part of the device to fix."
+            description="How the fleet is doing, and the maintenance that will keep every device reporting well, grouped by the part to look at."
           />
         )}
       </SystemFleetGate>

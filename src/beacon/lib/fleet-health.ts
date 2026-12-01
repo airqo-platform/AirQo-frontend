@@ -1,9 +1,10 @@
 /**
- * Fleet health as a fix queue: one day's diagnosed issues grouped by the part of the device they
- * concern (the issue's subsystem, e.g. "battery"), with each group's devices in the order to visit
- * them. Everything here works on the issues of a single diagnosis day.
+ * Fleet health as a care plan: one day's diagnosed issues ("findings" on screen) grouped by the part
+ * of the device they concern (the issue's subsystem, e.g. "battery"), each with its suggested next
+ * step and the devices in the order to visit them. Everything here works on the issues of a single
+ * diagnosis day.
  */
-import type { DiagnosticCheckType, FleetDeviceHealth, FleetIssue, IssueSeverity } from "@/types/diagnostics"
+import type { DiagnosticCheckType, FleetDeviceHealth, FleetIssue, IssueImpact, IssueSeverity } from "@/types/diagnostics"
 
 const SEVERITY_RANK: Record<IssueSeverity, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 }
 
@@ -27,6 +28,38 @@ export function subsystemLabel(subsystem?: string | null): string {
 /** The subsystem as the word before "issues": "battery issues", "sensor issues", "gps module issues". */
 export function subsystemNoun(subsystem?: string | null): string {
   return subsystem?.trim().toLowerCase().replace(/[_-]+/g, " ") || "other"
+}
+
+const PAIR_CHECKS = new Set(["SENSOR_DISAGREEMENT", "SENSOR_ERROR_MARGIN"])
+const GAP_CHECKS = new Set(["DATA_GAPS", "LOW_CHARGE_OUTAGE", "METRIC_MISSING"])
+const GAP_SUBSYSTEMS = new Set(["battery", "power", "solar", "connectivity", "communication", "modem"])
+
+/**
+ * What an issue can mean for the data. The API sends it as `impact`; this is the same rule
+ * (beacon-api `guidance.issue_impact`) for responses from API versions without it.
+ */
+export function issueImpact(issue: Pick<FleetIssue, "check_type" | "subsystem"> & { impact?: IssueImpact | null }): IssueImpact {
+  if (issue.impact) return issue.impact
+  const check = (issue.check_type || "").trim().toUpperCase()
+  const kind = issue.subsystem?.trim().toLowerCase() || ""
+  if (kind.includes("sensor")) return GAP_CHECKS.has(check) ? "gaps" : "accuracy"
+  if (GAP_CHECKS.has(check)) return "gaps"
+  if (PAIR_CHECKS.has(check)) return "accuracy"
+  // A stuck battery or signal reading says nothing about the data's completeness.
+  if (GAP_SUBSYSTEMS.has(kind) && check !== "METRIC_STUCK") return "gaps"
+  return "other"
+}
+
+/** Accuracy first: it is the one that asks people to double-check readings. */
+export const IMPACT_ORDER: IssueImpact[] = ["accuracy", "gaps", "other"]
+
+/** Devices with at least one issue of each impact; a device can count under several. */
+export function devicesByImpact(
+  issues: Pick<FleetIssue, "device_id" | "check_type" | "subsystem" | "impact">[]
+): Record<IssueImpact, number> {
+  const devices: Record<IssueImpact, Set<string>> = { accuracy: new Set(), gaps: new Set(), other: new Set() }
+  for (const issue of issues) devices[issueImpact(issue)].add(issue.device_id)
+  return { accuracy: devices.accuracy.size, gaps: devices.gaps.size, other: devices.other.size }
 }
 
 export type SeverityCounts = Record<IssueSeverity, number>
@@ -58,6 +91,8 @@ export interface FleetIssueType {
   title: string
   deviceCount: number
   newDeviceCount: number
+  /** The suggested next step; null when the API doesn't send one. */
+  action: string | null
 }
 
 export interface FleetIssueGroup {
@@ -69,6 +104,10 @@ export interface FleetIssueGroup {
   severityCounts: SeverityCounts
   /** By title, most devices first. */
   types: FleetIssueType[]
+  /** The next step for the most common finding that has one. */
+  action: string | null
+  /** The impacts among the group's findings, in `IMPACT_ORDER`. */
+  impacts: IssueImpact[]
   /** In visit order (see `sortDevices`, "score"). */
   devices: FleetGroupDevice[]
   /** How many of the day's lowest-scoring devices have their likely cause in this group. */
@@ -78,10 +117,10 @@ export interface FleetIssueGroup {
 export type DeviceSortOrder = "score" | "severity" | "streak" | "issues"
 
 export const DEVICE_SORT_LABELS: Record<DeviceSortOrder, string> = {
-  severity: "Most severe first",
+  severity: "Most urgent first",
   score: "Lowest health score first",
-  streak: "Longest-running first",
-  issues: "Most issues first",
+  streak: "Open longest first",
+  issues: "Most findings first",
 }
 
 const compareIssues = (a: FleetIssue, b: FleetIssue): number =>
@@ -140,6 +179,13 @@ export const scoresFromWorstDevices = (worstDevices: FleetDeviceHealth[] = []): 
   new Map(worstDevices.map((device) => [device.device_id, device.overall_health_score]))
 
 /**
+ * The lowest-scoring devices that sent nothing that day. Their stored score of 0 still puts them
+ * first to visit, but it isn't a health score to show.
+ */
+export const silentDeviceIds = (worstDevices: FleetDeviceHealth[] = []): Set<string> =>
+  new Set(worstDevices.filter((device) => device.lifecycle_state === "NO_DATA").map((device) => device.device_id))
+
+/**
  * How many of the day's lowest-scoring devices have their likely cause among `devices`' issues. A
  * device's `top_cause_code` names a component ("COMPONENT_FAULT:device_battery"); it counts when one of
  * that device's issues here is on the same component.
@@ -170,13 +216,23 @@ export function groupFleetIssues(issues: FleetIssue[], worstDevices: FleetDevice
 
   const groups = [...bySubsystem.entries()].map(([subsystem, groupIssues]): FleetIssueGroup => {
     const devices = summariseDevices(groupIssues, scores)
-    const types = new Map<string, { devices: Set<string>; newDevices: Set<string> }>()
+    const types = new Map<string, { devices: Set<string>; newDevices: Set<string>; action: string | null }>()
     for (const issue of groupIssues) {
-      const entry = types.get(issue.title) ?? { devices: new Set<string>(), newDevices: new Set<string>() }
+      const entry = types.get(issue.title) ?? { devices: new Set<string>(), newDevices: new Set<string>(), action: null }
       entry.devices.add(issue.device_id)
       if (issue.is_new) entry.newDevices.add(issue.device_id)
+      entry.action ??= issue.action || null
       types.set(issue.title, entry)
     }
+    const sortedTypes = [...types.entries()]
+      .map(([title, entry]) => ({
+        title,
+        deviceCount: entry.devices.size,
+        newDeviceCount: entry.newDevices.size,
+        action: entry.action,
+      }))
+      .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title))
+    const impacts = new Set(groupIssues.map((issue) => issueImpact(issue)))
     return {
       subsystem,
       label: subsystemLabel(subsystem),
@@ -184,9 +240,9 @@ export function groupFleetIssues(issues: FleetIssue[], worstDevices: FleetDevice
       deviceCount: devices.length,
       newDeviceCount: devices.filter((device) => device.hasNewIssue).length,
       severityCounts: countSeverities(groupIssues),
-      types: [...types.entries()]
-        .map(([title, entry]) => ({ title, deviceCount: entry.devices.size, newDeviceCount: entry.newDevices.size }))
-        .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title)),
+      types: sortedTypes,
+      action: sortedTypes.find((type) => type.action)?.action ?? null,
+      impacts: IMPACT_ORDER.filter((impact) => impacts.has(impact)),
       devices,
       likelyCauseDeviceCount: countLikelyCauses(devices, worstDevices),
     }
@@ -209,10 +265,10 @@ export interface IssueAgeBucket {
 /** How long the day's issues have been found on consecutive days. */
 export function issueAgeBuckets(issues: Pick<FleetIssue, "is_new" | "streak_days">[]): IssueAgeBucket[] {
   const buckets: IssueAgeBucket[] = [
-    { label: "New today", count: 0 },
+    { label: "Found today", count: 0 },
     { label: "2–3 days", count: 0 },
     { label: "4–6 days", count: 0 },
-    { label: "7 days or more", count: 0 },
+    { label: "A week or more", count: 0 },
   ]
   for (const issue of issues) {
     const days = issue.is_new ? 1 : issue.streak_days

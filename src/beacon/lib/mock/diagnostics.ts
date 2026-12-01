@@ -13,6 +13,7 @@
  * manufacturer; a profile's telemetry mappings say what each field means, as on real devices.
  */
 import { causeTitle, humanizeComponent, humanizeMetric } from "@/lib/device-diagnosis"
+import { devicesByImpact, issueImpact } from "@/lib/fleet-health"
 import { decodeStatus, validateStatusCodes } from "@/lib/status-codes"
 import type {
   AgreementIndicator,
@@ -1642,7 +1643,7 @@ function runEngine(profile: DeviceProfile, allRecords: EngineRecord[], options: 
       ? "No data received"
       : facts.length === 0
         ? "All checks passed"
-        : `${top ? causeTitle(top) : facts[0].title}${facts.length > 1 ? ` and ${facts.length - 1} more issue${facts.length === 2 ? "" : "s"}` : ""}`
+        : `${top ? causeTitle(top) : facts[0].title}${facts.length > 1 ? ` and ${facts.length - 1} more finding${facts.length === 2 ? "" : "s"}` : ""}`
   const summary =
     records.length === 0
       ? `No readings arrived in the ${windowHours} hours evaluated, so nothing else could be checked.`
@@ -1874,16 +1875,54 @@ function streakOf(device: DemoDevice, date: string, code: string): { days: numbe
   return streak
 }
 
+// beacon-api `guidance.py`: the step that usually clears an issue, by component type and check.
+const ISSUE_ACTIONS: Record<string, string> = {
+  "battery|METRIC_BELOW_MIN": "Check the charging (solar panel, charger and wiring), then the battery; replace the pack if it can't last the night.",
+  "battery|METRIC_ABOVE_MAX": "Check the charge controller; the battery is being charged above its safe level.",
+  "battery|METRIC_RATE_EXCEEDED": "Test the battery's capacity and plan a replacement if it drains faster than a healthy pack.",
+  "battery|LOW_CHARGE_OUTAGE": "Clean the solar panel and make sure nothing shades it, then check the charger, so the battery lasts the night.",
+  "connectivity|METRIC_BELOW_MIN": "Move or reorient the antenna, or check the network operator's coverage at the site.",
+  "connectivity|DATA_GAPS": "Check the SIM's data balance and the signal at the site; restart the device if it stays offline.",
+  "sensor|SENSOR_DISAGREEMENT": "Clean both sensor inlets, then compare them with a reference; recalibrate or swap the one that drifts.",
+  "sensor|SENSOR_ERROR_MARGIN": "Clean both sensor inlets, then compare them with a reference; recalibrate or swap the one that drifts.",
+  "sensor|METRIC_STUCK": "Restart the device; if the reading stays flat, reseat or replace the sensor.",
+  "sensor|METRIC_MISSING": "Check the sensor's cable and connector; the device is reporting without this reading.",
+  "sensor|METRIC_ABOVE_MAX": "Check the sensor inlet for dust or insects, and compare with a nearby device.",
+  "sensor|METRIC_BELOW_MIN": "Check that the sensor is powered and its inlet is clear, and compare with a nearby device.",
+  "sensor|METRIC_RATE_EXCEEDED": "Look for a loose connection or a source right next to the device, and compare with a nearby device.",
+}
+const CHECK_ACTIONS: Record<string, string> = {
+  DEGRADING_TREND: "Getting worse over the last days but still within limits: plan a check of the {part} before it reaches its limit.",
+  DATA_GAPS: "Check power and the network at the site; the device was offline for part of the day.",
+  LOW_CHARGE_OUTAGE: "Check the charging so the battery lasts the night.",
+  METRIC_MISSING: "Check the {part}'s connection; the device is reporting without this reading.",
+  METRIC_STUCK: "Restart the device; if the reading stays flat, check the {part}'s connection.",
+  SENSOR_DISAGREEMENT: "Compare the paired readings with a reference; recalibrate or swap the one that drifts.",
+  SENSOR_ERROR_MARGIN: "Compare the paired readings with a reference; recalibrate or swap the one that drifts.",
+}
+const ACTION_PARTS: Record<string, string> = { battery: "battery", sensor: "sensor", connectivity: "connection" }
+
+function issueAction(check: string, subsystem: string, componentName?: string | null): string {
+  const kind = subsystem.trim().toLowerCase()
+  const part = ACTION_PARTS[kind] ?? (kind && kind !== "unknown" ? kind.replace(/_/g, " ") : (componentName || "component").replace(/_/g, " "))
+  return (
+    ISSUE_ACTIONS[`${kind}|${check}`] ??
+    CHECK_ACTIONS[check]?.replace("{part}", part) ??
+    `Look at the ${part} on the next visit and compare with the device's recent days.`
+  )
+}
+
 function dailyIssues(core: DayCore): DailyIssue[] {
   return core.result.facts.map((f) => {
     const streak = streakOf(core.device, core.date, f.code) ?? { days: 1, start: core.date }
+    const subsystem = f.component_type || "other"
     return {
       issue_code: f.code,
       check_type: f.check,
       component_name: f.component_name,
       metric_key: f.metric ?? null,
       title: f.title || f.check,
-      subsystem: f.component_type || "other",
+      subsystem,
       severity: f.severity,
       confidence: f.confidence,
       description: f.description,
@@ -1891,6 +1930,8 @@ function dailyIssues(core: DayCore): DailyIssue[] {
       is_new: streak.days === 1,
       streak_days: streak.days,
       streak_start_date: streak.start,
+      action: issueAction(f.check, subsystem, f.component_name),
+      impact: issueImpact({ check_type: f.check, subsystem }),
     }
   })
 }
@@ -2310,10 +2351,17 @@ function fleetSummary(devices: DemoDevice[], day: string | null, topN: number): 
       top_cause_code: summary.top_cause_code ?? null,
       headline: summary.headline ?? null,
     }))
+  const dayIssues = entries.flatMap(({ core, summary }) => summary.issues.map((issue) => ({ ...issue, device_id: core.device._id })))
+  const byImpact = devicesByImpact(dayIssues)
   return {
     diagnosis_date: day,
     devices_diagnosed: entries.length,
     devices_with_issues: entries.filter((e) => e.summary.issue_count > 0).length,
+    devices_running_well: entries.filter((e) => e.summary.issue_count === 0 && e.summary.lifecycle_state !== "NO_DATA").length,
+    devices_with_new_issues: entries.filter((e) => e.summary.issues.some((issue) => issue.is_new)).length,
+    devices_recovered: entries.filter((e) => e.summary.issue_count === 0 && (e.summary.resolved_issue_codes?.length ?? 0) > 0).length,
+    // Like the API, only impacts that some device has
+    devices_by_impact: Object.fromEntries(Object.entries(byImpact).filter(([, count]) => count > 0)),
     average_health_score: scored.length ? round(mean(scored), 1) : null,
     lifecycle_state_counts: states,
     max_severity_counts: severities,
