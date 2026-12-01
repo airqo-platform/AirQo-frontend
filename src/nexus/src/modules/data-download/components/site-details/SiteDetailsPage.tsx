@@ -16,6 +16,10 @@ import { useUser } from '@/shared/hooks';
 import { useRecentReadings } from '@/modules/analytics';
 import { selectLatestRecentReading } from '@/modules/analytics/utils/recentReadings';
 import { useResolveSiteByName } from '../../hooks/useResolveSiteByName';
+import {
+  displayNameFromSiteSlug,
+  resolveReadingSiteName,
+} from '../../utils/siteDetails';
 import { SiteCurrentReadingCard } from './SiteCurrentReadingCard';
 import { SiteTrendChartCard } from './SiteTrendChartCard';
 import { SiteForecastCard } from './SiteForecastCard';
@@ -72,8 +76,11 @@ export const SiteDetailsPage: React.FC<SiteDetailsPageProps> = ({
       userId: user?.id,
       groupId: activeGroup?.id,
       siteIds: siteId ? [siteId] : [],
+      measurementsOnly: true,
+      keepPreviousData: false,
     });
   const currentReading = selectLatestRecentReading(currentReadings, siteId);
+  const readingSiteName = resolveReadingSiteName(currentReading);
   // While the session context hydrates (no user/group yet) keep the skeleton
   // instead of flashing the "no reading" empty state.
   const readingPending =
@@ -120,9 +127,10 @@ export const SiteDetailsPage: React.FC<SiteDetailsPageProps> = ({
   );
 
   // Priority: resolved site name > raw slug fallback
-  const displayName = siteIdFromRoute ? siteSlug : resolvedName || siteSlug;
+  const displayName =
+    readingSiteName || resolvedName || displayNameFromSiteSlug(siteSlug);
 
-  if (resolving) {
+  if (resolving && !siteId) {
     return (
       <div className={cn('space-y-5', className)}>
         <div className="flex min-h-[300px] items-center justify-center">
@@ -132,7 +140,7 @@ export const SiteDetailsPage: React.FC<SiteDetailsPageProps> = ({
     );
   }
 
-  if (resolveError || !siteId) {
+  if (!siteId || (resolveError && !siteIdFromRoute)) {
     return (
       <div className={cn('space-y-5', className)}>
         <ErrorState
