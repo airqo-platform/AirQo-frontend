@@ -1,7 +1,7 @@
 replicaCount: 2
 image:
   repository: airqoacr.azurecr.io/airqo-vertex
-  tag: prod-6efa3c2f-1795423258
+  tag: prod-d397cdc6-1796116715
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''
