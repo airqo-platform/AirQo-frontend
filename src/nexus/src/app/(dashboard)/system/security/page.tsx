@@ -20,6 +20,7 @@ import { adminService } from '@/shared/services/adminService';
 import {
   getUserFriendlyErrorMessage,
   isForbiddenError,
+  isNotFoundError,
 } from '@/shared/utils/errorMessages';
 import { AccessDenied } from '@/shared/components/AccessDenied';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
@@ -73,25 +74,14 @@ const fetchAllFlaggedTokens = async () => {
   let skip = 0;
   let results: FlaggedToken[] = [];
 
-  try {
-    while (true) {
-      const response = await adminService.getFlaggedTokens({ skip, limit });
-      const batch = response.flagged_tokens || [];
-      results = results.concat(batch);
-      if (batch.length < limit) {
-        break;
-      }
-      skip += limit;
+  while (true) {
+    const response = await adminService.getFlaggedTokens({ skip, limit });
+    const batch = response.flagged_tokens || [];
+    results = results.concat(batch);
+    if (batch.length < limit) {
+      break;
     }
-  } catch (error: unknown) {
-    // If the endpoint returns 404, the backend hasn't implemented this
-    // feature yet. Return empty results instead of showing an error.
-    const status = (error as { response?: { status?: number } })?.response
-      ?.status;
-    if (status === 404) {
-      return [];
-    }
-    throw error;
+    skip += limit;
   }
 
   return results;
@@ -547,6 +537,7 @@ const SecurityPageContent: React.FC = () => {
       resolved: items.filter(item => item.resolved).length,
     };
   }, [flaggedTokens]);
+  const flaggedDataUnavailable = Boolean(flaggedError);
 
   const filteredBlockedRows = useMemo<BlockedAsnRow[]>(() => {
     const items = blockedAsns || [];
@@ -881,8 +872,10 @@ const SecurityPageContent: React.FC = () => {
     },
     {
       title: 'Flagged tokens',
-      value: flaggedSummary.total,
-      description: `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
+      value: flaggedDataUnavailable ? '—' : flaggedSummary.total,
+      description: flaggedDataUnavailable
+        ? 'Data unavailable'
+        : `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
     },
   ];
 
@@ -1043,7 +1036,9 @@ const SecurityPageContent: React.FC = () => {
                 loading={flaggedLoading}
                 error={
                   flaggedError
-                    ? getUserFriendlyErrorMessage(flaggedError)
+                    ? isNotFoundError(flaggedError)
+                      ? 'Flagged token monitoring is unavailable because its backend endpoint is not available.'
+                      : getUserFriendlyErrorMessage(flaggedError)
                     : null
                 }
                 onRefresh={handleRefreshFlagged}

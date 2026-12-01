@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePostHog } from 'posthog-js/react';
 import { FaGithub, FaLinkedinIn } from 'react-icons/fa';
 import { FaXTwitter } from 'react-icons/fa6';
 import { FcGoogle } from 'react-icons/fc';
@@ -12,6 +13,8 @@ import {
   type SupportedSocialAuthProvider,
 } from '@/shared/lib/oauth-session';
 import { cn } from '@/shared/lib/utils';
+import { storePendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
+import { capturePostHogEvent } from '@/shared/utils/analytics';
 
 interface SocialAuthSectionProps {
   mode: 'login' | 'register';
@@ -59,6 +62,7 @@ export default function SocialAuthSection({
   callbackUrl,
   providers,
 }: SocialAuthSectionProps) {
+  const posthog = usePostHog();
   const actionLabel = mode === 'register' ? 'Continue with' : 'Sign in with';
   const redirectPath = normalizeCallbackUrl(callbackUrl) || '/user/home';
   const [lastUsedProvider, setLastUsedProvider] =
@@ -87,6 +91,12 @@ export default function SocialAuthSection({
     (provider: SupportedSocialAuthProvider) => {
       if (typeof window === 'undefined' || disabled) return;
 
+      capturePostHogEvent(posthog, 'auth_social_sign_in_started', {
+        mode,
+        provider,
+      });
+      storePendingAuthAnalytics(mode, provider);
+
       const redirectAfter = resolveOAuthRedirectAfterUrl(redirectPath);
       const queryParams: Record<string, string> = {};
 
@@ -100,7 +110,7 @@ export default function SocialAuthSection({
 
       window.location.replace(buildOAuthInitiationUrl(provider, queryParams));
     },
-    [disabled, redirectPath]
+    [disabled, mode, posthog, redirectPath]
   );
 
   if (!orderedProviders.length) {

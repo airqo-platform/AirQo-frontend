@@ -57,6 +57,7 @@ import {
   effectiveOrgSlug,
   findGroupByOrgPathSlug,
 } from '@/shared/lib/org-slug';
+import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 
 // Component to guard and redirect based on active group for all pages
 function ActiveGroupGuard({ children }: { children: React.ReactNode }) {
@@ -363,7 +364,12 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('account_deleted_timestamp');
       localStorage.removeItem(ACCOUNT_DELETION_USER_IDENTIFIER_KEY);
     } catch (error) {
-      console.warn('Error clearing account deletion flags:', error);
+      const safeError = sanitizeErrorForLogging(error);
+      console.warn('Error clearing account deletion flags:', {
+        code: safeError.code,
+        name: safeError.name,
+        status: safeError.status,
+      });
     }
   }, []);
 
@@ -619,7 +625,12 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
           duration: 5000,
         });
       } catch (error) {
-        console.error('Error handling unauthorized event:', error);
+        const safeError = sanitizeErrorForLogging(error);
+        console.error('Error handling unauthorized event:', {
+          code: safeError.code,
+          name: safeError.name,
+          status: safeError.status,
+        });
         executeLogout();
       } finally {
         isHandlingUnauthorizedRef.current = false;

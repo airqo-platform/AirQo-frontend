@@ -4,6 +4,7 @@ import {
   resolveApiOrigin,
 } from '@/shared/lib/api-routing';
 import type { AuthMethods } from '@/shared/types/api';
+import { normalizeAuthMethods } from '@/shared/lib/auth-methods';
 
 const OAUTH_SIGNED_OUT_FLAG = 'airqo:oauth-signed-out';
 const OAUTH_FRAGMENT_TOKEN_KEY = 'token';
@@ -71,43 +72,6 @@ export const isSupportedSocialAuthProvider = (
   }
 
   return (SUPPORTED_SOCIAL_AUTH_PROVIDERS as readonly string[]).includes(value);
-};
-
-const AUTH_METHOD_KEYS = [
-  'password',
-  'google',
-  'github',
-  'linkedin',
-  'microsoft',
-  'twitter',
-  'facebook',
-  'apple',
-] as const;
-
-const normalizeAuthMethods = (value: unknown): AuthMethods | undefined => {
-  if (!value || typeof value !== 'object') {
-    return undefined;
-  }
-
-  const candidate = value as Partial<
-    Record<(typeof AUTH_METHOD_KEYS)[number], unknown>
-  >;
-  const hasKnownKey = AUTH_METHOD_KEYS.some(key => key in candidate);
-
-  if (!hasKnownKey) {
-    return undefined;
-  }
-
-  return {
-    password: Boolean(candidate.password),
-    google: Boolean(candidate.google),
-    github: Boolean(candidate.github),
-    linkedin: Boolean(candidate.linkedin),
-    microsoft: Boolean(candidate.microsoft),
-    twitter: Boolean(candidate.twitter),
-    facebook: Boolean(candidate.facebook),
-    apple: Boolean(candidate.apple),
-  };
 };
 
 const safeDecodeURIComponent = (value: string): string => {

@@ -3,8 +3,8 @@
  *
  * Pure pub/sub with no React dependency — works from any service or hook.
  * The probe uses the same open-client pattern as maintenanceService
- * (createOpenClient + `/users/maintenances/analytics`) so no hard-coded
- * /api/v2 strings leak into the probe path.
+ * (createOpenClient + `/users/maintenances/analytics`) so API versioning
+ * stays centralized in the shared client configuration.
  */
 
 import { createOpenClient } from '@/shared/services/apiClient';

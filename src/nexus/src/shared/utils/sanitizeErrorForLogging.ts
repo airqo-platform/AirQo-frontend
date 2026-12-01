@@ -7,10 +7,18 @@ type SanitizedErrorLog = {
   statusText?: string;
 };
 
+const sanitizeSensitiveText = (value: string): string =>
+  value
+    .replace(
+      /(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Bearer|JWT)\s+[^\s,;]+|[^\s,;]+)/gi,
+      '$1[REDACTED]'
+    )
+    .replace(/\b(Bearer|JWT)\s+[^\s,;]+/gi, '$1 [REDACTED]');
+
 export const sanitizeErrorForLogging = (error: unknown): SanitizedErrorLog => {
   if (!error || typeof error !== 'object') {
     return {
-      message: String(error),
+      message: sanitizeSensitiveText(String(error)),
     };
   }
 
@@ -41,7 +49,9 @@ export const sanitizeErrorForLogging = (error: unknown): SanitizedErrorLog => {
         ? candidate.code
         : undefined,
     message:
-      typeof candidate.message === 'string' ? candidate.message : undefined,
+      typeof candidate.message === 'string'
+        ? sanitizeSensitiveText(candidate.message)
+        : undefined,
     method:
       typeof candidate.config?.method === 'string'
         ? candidate.config.method.toUpperCase()

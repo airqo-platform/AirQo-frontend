@@ -130,6 +130,24 @@ describe('sanitizeErrorForLogging', () => {
     });
   });
 
+  describe('sensitive message redaction', () => {
+    it('redacts authorization headers and bearer tokens', () => {
+      const result = sanitizeErrorForLogging({
+        message: 'Authorization: Bearer secret-token accessToken=private-token',
+      });
+
+      expect(result.message).toBe(
+        'Authorization: [REDACTED] accessToken=[REDACTED]'
+      );
+    });
+
+    it('redacts password and JWT values in primitive messages', () => {
+      expect(
+        sanitizeErrorForLogging('password: "private" JWT abc.def.ghi').message
+      ).toBe('password: [REDACTED] JWT [REDACTED]');
+    });
+  });
+
   describe('response.statusText', () => {
     it('extracts string statusText', () => {
       const result = sanitizeErrorForLogging({

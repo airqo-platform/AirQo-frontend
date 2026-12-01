@@ -1,8 +1,10 @@
-import type { Metadata } from 'next';
+import { createRouteMetadata } from '@/shared/lib/metadata';
 
-export const metadata: Metadata = {
+export const metadata = createRouteMetadata({
   title: 'Forgot Password',
-};
+  description: 'Request a secure password reset for your AirQo Nexus account.',
+  noIndex: true,
+});
 
 export default function ForgotPwdLayout({
   children,

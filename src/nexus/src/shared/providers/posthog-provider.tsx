@@ -3,14 +3,23 @@
 import posthog from 'posthog-js';
 import { PostHogProvider as PHProvider } from 'posthog-js/react';
 import { useEffect, Suspense, useRef } from 'react';
-import { usePathname } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useSelector } from 'react-redux';
 import { usePageTracking } from '@/shared/hooks/usePageTracking';
 import { useUsageTracking } from '@/shared/hooks/useUsageTracking';
 import { selectActiveGroup, selectUser } from '@/shared/store/selectors';
-import { AIRQO_APP_NAME } from '@/shared/utils/analyticsConstants';
-import { capturePostHogEvent } from '@/shared/utils/analytics';
+import {
+  AIRQO_APP_NAME,
+  AIRQO_APP_VERSION,
+} from '@/shared/utils/analyticsConstants';
+import {
+  capturePostHogEvent,
+  sanitizePostHogEvent,
+} from '@/shared/utils/analytics';
+import { sanitizeAnalyticsPath } from '@/shared/lib/analytics-route';
+import { consumePendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
+import { trackAuthEvent } from '@/shared/utils/enhancedAnalytics';
 
 function AnalyticsBridge() {
   const postHogClient = posthog;
@@ -26,11 +35,14 @@ function AnalyticsBridge() {
   useUsageTracking();
 
   useEffect(() => {
+    const sessionUser = session?.user as { _id?: string } | null;
+    const userId =
+      status === 'authenticated' ? sessionUser?._id?.trim() || '' : '';
+    const pendingAuth = userId ? consumePendingAuthAnalytics() : null;
+
     if (!process.env.NEXT_PUBLIC_POSTHOG_KEY) {
       return;
     }
-
-    const sessionUser = session?.user as { _id?: string } | null;
 
     if (status !== 'authenticated') {
       // Preserve the anonymous distinct ID while NextAuth is resolving. Reset
@@ -44,15 +56,11 @@ function AnalyticsBridge() {
       return;
     }
 
-    const userId = sessionUser?._id?.trim() || '';
     if (!userId) return;
 
     const personProperties = Object.fromEntries(
       Object.entries({
         app_name: AIRQO_APP_NAME,
-        organization: user?.organization || undefined,
-        country: user?.country || undefined,
-        job_title: user?.jobTitle || undefined,
         verified: user?.verified,
         is_active: user?.isActive,
       }).filter(([, value]) => value !== undefined)
@@ -68,6 +76,12 @@ function AnalyticsBridge() {
 
     if (previousIdentityRef.current !== userId) {
       postHogClient.identify(userId, personProperties);
+      if (pendingAuth) {
+        trackAuthEvent(postHogClient, pendingAuth.mode, {
+          result: 'success',
+          provider: pendingAuth.provider,
+        });
+      }
     } else if (
       previousPersonPropertiesRef.current !== personPropertiesSignature
     ) {
@@ -125,8 +139,6 @@ function AnalyticsBridge() {
 
     postHogClient.group('organization', activeGroup.id, {
       app_name: AIRQO_APP_NAME,
-      name: activeGroup.title,
-      slug: activeGroup.organizationSlug,
       status: activeGroup.status,
       user_type: activeGroup.userType,
     });
@@ -148,12 +160,14 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
         api_host:
           process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
         capture_pageview: false, // Disable automatic pageview capture, as we capture manually
-        capture_pageleave: true, // Enable pageleave capture
+        // Page paths are captured through the sanitized route template below.
+        capture_pageleave: false,
+        before_send: sanitizePostHogEvent,
         loaded: posthog => {
           // Set super properties that will be sent with every event
           posthog.register({
             app_name: AIRQO_APP_NAME,
-            app_version: process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
+            app_version: AIRQO_APP_VERSION,
             environment: process.env.NODE_ENV || 'production',
           });
         },
@@ -185,21 +199,26 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
 
 function PostHogPageView() {
   const pathname = usePathname();
+  const params = useParams();
   const previousPathname = useRef<string>();
+  const analyticsPath = sanitizeAnalyticsPath(
+    pathname,
+    (params ?? {}) as Record<string, string | string[]>
+  );
 
   useEffect(() => {
     if (pathname && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
       // Avoid duplicate pageview events
       if (previousPathname.current === pathname) return;
 
-      const url = window.location.origin + pathname;
+      const url = window.location.origin + analyticsPath;
       capturePostHogEvent(posthog, '$pageview', {
         $current_url: url,
       });
 
       previousPathname.current = pathname;
     }
-  }, [pathname]);
+  }, [analyticsPath, pathname]);
 
   return null;
 }

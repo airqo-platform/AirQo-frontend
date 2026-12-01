@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, Suspense } from 'react';
-import { usePathname } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import ReactGA from 'react-ga4';
-
-const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || '';
+import { sanitizeAnalyticsPath } from '@/shared/lib/analytics-route';
+import { GA_MEASUREMENT_ID } from '@/shared/utils/analyticsConstants';
 
 export function GoogleAnalyticsProvider({
   children,
@@ -14,7 +14,9 @@ export function GoogleAnalyticsProvider({
   useEffect(() => {
     // Only initialize Google Analytics if measurement ID is configured
     if (GA_MEASUREMENT_ID) {
-      ReactGA.initialize(GA_MEASUREMENT_ID);
+      ReactGA.initialize(GA_MEASUREMENT_ID, {
+        gtagOptions: { send_page_view: false },
+      });
     }
   }, []);
 
@@ -28,14 +30,19 @@ export function GoogleAnalyticsProvider({
 
 function GAPageView() {
   const pathname = usePathname();
+  const params = useParams();
+  const analyticsPath = sanitizeAnalyticsPath(
+    pathname,
+    (params ?? {}) as Record<string, string | string[]>
+  );
 
   useEffect(() => {
     // Only send pageview if GA is configured
     if (pathname && GA_MEASUREMENT_ID) {
       // Send pageview to Google Analytics
-      ReactGA.send({ hitType: 'pageview', page: pathname });
+      ReactGA.send({ hitType: 'pageview', page: analyticsPath });
     }
-  }, [pathname]);
+  }, [analyticsPath, pathname]);
 
   return null;
 }

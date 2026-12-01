@@ -316,12 +316,11 @@ export class UserService {
     return data as VerifyEmailResponse;
   }
 
-  // Create organization request - authenticated endpoint
+  // Submit an organization request from the public request form.
   async createOrganizationRequest(
     requestData: CreateOrganizationRequest
   ): Promise<CreateOrganizationResponse> {
-    await this.ensureAuthenticated();
-    const response = await this.authenticatedClient.post<
+    const response = await this.openClient.post<
       CreateOrganizationResponse | ApiErrorResponse
     >('/users/org-requests', requestData);
     const data = response.data;
@@ -746,7 +745,7 @@ export class UserService {
 
   // Discover all organizations available for join requests - v2 discovery
   // endpoint. The relative path resolves against the authenticated client's
-  // /api/v2 baseURL and returns every active organization for any
+  // versioned base URL and returns every active organization for any
   // authenticated user.
   async discoverGroups(signal?: AbortSignal): Promise<DiscoverGroupsResponse> {
     await this.ensureAuthenticated();

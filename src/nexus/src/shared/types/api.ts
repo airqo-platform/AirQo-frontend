@@ -2590,8 +2590,8 @@ export interface GetGroupJoinRequestsResponse {
   requests: GroupJoinRequest[];
 }
 
-// Discover-groups envelope (GET /api/v2/users/groups/discover).
-// Returns the same group documents as GET /api/v2/users/groups/.
+// Discover-groups envelope for the users/groups/discover endpoint.
+// Returns the same group documents as the users/groups collection endpoint.
 export interface DiscoverGroupsResponse {
   success: boolean;
   message: string;

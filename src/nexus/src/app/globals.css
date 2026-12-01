@@ -92,7 +92,9 @@ body,
 html {
   color: rgb(var(--foreground));
   background: rgb(var(--background));
-  font-family: var(--font-inter), Inter, Arial, Helvetica, sans-serif;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
 }
 
 .dark body,

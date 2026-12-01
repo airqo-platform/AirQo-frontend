@@ -12,6 +12,7 @@ import AuthLayout from '@/shared/layouts/AuthLayout';
 import SocialAuthSection from '@/shared/components/auth/SocialAuthSection';
 import SelectedEmailCard from '@/shared/components/auth/SelectedEmailCard';
 import { signIn } from 'next-auth/react';
+import { usePostHog } from 'posthog-js/react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, Input } from '@/shared/components/ui';
@@ -34,6 +35,9 @@ import {
   type SupportedSocialAuthProvider,
 } from '@/shared/lib/oauth-session';
 import { setPendingRegistrationEmail } from '@/shared/lib/registration-handoff';
+import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
+import { clearPendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
+import { trackAuthEvent } from '@/shared/utils/enhancedAnalytics';
 
 export default function LoginPage() {
   return (
@@ -44,6 +48,7 @@ export default function LoginPage() {
 }
 
 function LoginPageContent() {
+  const posthog = usePostHog();
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'email' | 'password'>('email');
   const [authMethods, setAuthMethods] = useState<AuthMethods | undefined>();
@@ -143,6 +148,7 @@ function LoginPageContent() {
     setLoading(true);
 
     try {
+      clearPendingAuthAnalytics();
       const res = await signIn('credentials', {
         redirect: false,
         email: data.email,
@@ -150,7 +156,31 @@ function LoginPageContent() {
         callbackUrl,
       });
 
+      if (!res) {
+        trackAuthEvent(posthog, 'login', {
+          result: 'failure',
+          failure_category: 'no_response',
+        });
+        toast.error(
+          'Sign-in temporarily unavailable',
+          'We could not confirm the sign-in response. Please try again.'
+        );
+        return;
+      }
+
       if (res?.error) {
+        const failureCategory =
+          res.error === 'AuthRateLimited'
+            ? 'rate_limited'
+            : res.error === 'AuthServiceUnavailable'
+              ? 'service_unavailable'
+              : res.error === 'CredentialsSignin'
+                ? 'invalid_credentials'
+                : 'other';
+        trackAuthEvent(posthog, 'login', {
+          result: 'failure',
+          failure_category: failureCategory,
+        });
         let errorMessage = 'Login failed. Please try again.';
         let errorTitle = 'Login Failed';
 
@@ -159,6 +189,14 @@ function LoginPageContent() {
           errorMessage =
             'Incorrect username or password. Please check your credentials and try again.';
           errorTitle = 'Invalid Credentials';
+        } else if (res.error === 'AuthServiceUnavailable') {
+          errorMessage =
+            'We could not reach the sign-in service. Check your connection and try again.';
+          errorTitle = 'Sign-in temporarily unavailable';
+        } else if (res.error === 'AuthRateLimited') {
+          errorMessage =
+            'There have been too many sign-in attempts. Please wait a moment and try again.';
+          errorTitle = 'Please try again shortly';
         } else if (res.error.includes('incorrect username or password')) {
           errorMessage = 'Incorrect username or password';
           errorTitle = 'Invalid Credentials';
@@ -172,6 +210,7 @@ function LoginPageContent() {
 
         toast.error(errorTitle, errorMessage);
       } else {
+        trackAuthEvent(posthog, 'login', { result: 'success' });
         toast.success('Welcome back!', 'You have successfully signed in.');
 
         // Signal other tabs/apps that login occurred
@@ -184,7 +223,12 @@ function LoginPageContent() {
         redirectWithReload(normalizeCallbackUrl(res?.url) || callbackUrl);
       }
     } catch (error) {
-      console.error('Unexpected login error:', error);
+      const safeError = sanitizeErrorForLogging(error);
+      console.error('Unexpected login error:', {
+        code: safeError.code,
+        name: safeError.name,
+        status: safeError.status,
+      });
       toast.error(
         'Login Failed',
         'An unexpected error occurred. Please try again.'
