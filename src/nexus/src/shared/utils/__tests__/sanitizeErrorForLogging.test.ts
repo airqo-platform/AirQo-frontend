@@ -151,6 +151,22 @@ describe('sanitizeErrorForLogging', () => {
       );
     });
 
+    it('does not consume a following authorization header as a password value', () => {
+      expect(
+        sanitizeErrorForLogging(
+          'password=hunter2 Authorization: Basic dXNlcjpwYXNz'
+        ).message
+      ).toBe('password=[REDACTED] Authorization: [REDACTED]');
+    });
+
+    it('redacts Basic credentials in escaped JSON authorization values', () => {
+      const message = String.raw`"{\"authorization\":\"Basic credential\"}"`;
+
+      expect(sanitizeErrorForLogging(message).message).toBe(
+        String.raw`"{\"authorization\":\"[REDACTED]\"}"`
+      );
+    });
+
     it('redacts password and JWT values in primitive messages', () => {
       expect(
         sanitizeErrorForLogging('password: "private" JWT abc.def.ghi').message

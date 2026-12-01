@@ -7,29 +7,48 @@ type SanitizedErrorLog = {
   statusText?: string;
 };
 
+const redactSensitiveMatch = (
+  _match: string,
+  keyQuote: string,
+  label: string,
+  separator: string,
+  sensitiveValue: string
+): string => {
+  const openingQuote = sensitiveValue.match(/^(\\*)(["'])/);
+  const closingQuote = sensitiveValue.match(/(\\*)(["'])$/);
+  const isQuotedValue =
+    openingQuote && closingQuote && openingQuote[2] === closingQuote[2];
+
+  const redactedValue =
+    isQuotedValue && keyQuote
+      ? `${openingQuote[0]}[REDACTED]${closingQuote[0]}`
+      : '[REDACTED]';
+
+  return `${keyQuote}${label}${keyQuote}${separator}${redactedValue}`;
+};
+
+const redactQuotedAuthorizationMatch = (
+  _match: string,
+  keyQuote: string,
+  label: string,
+  separator: string,
+  valueQuote: string
+): string =>
+  `${keyQuote}${label}${keyQuote}${separator}${valueQuote}[REDACTED]${valueQuote}`;
+
 const sanitizeSensitiveText = (value: string): string =>
   value
     .replace(
-      /(["']?)(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:[A-Za-z][A-Za-z0-9_-]*\s+)?[^\s,;]+)/gi,
-      (
-        _match,
-        keyQuote: string,
-        label: string,
-        separator: string,
-        sensitiveValue: string
-      ) => {
-        const quote = sensitiveValue[0];
-        const isQuotedValue =
-          (quote === '"' || quote === "'") &&
-          sensitiveValue[sensitiveValue.length - 1] === quote;
-
-        const redactedValue =
-          isQuotedValue && keyQuote
-            ? `${quote}[REDACTED]${quote}`
-            : '[REDACTED]';
-
-        return `${keyQuote}${label}${keyQuote}${separator}${redactedValue}`;
-      }
+      /((?:\\)*["']?)(authorization)\1(\s*[:=]\s*)((?:\\)*["'])([^"']*)\4/gi,
+      redactQuotedAuthorizationMatch
+    )
+    .replace(
+      /((?:\\)*["']?)(authorization)\1(\s*[:=]\s*)(?!(?:\\)*["'])((?:[A-Za-z][A-Za-z0-9_-]*[ \t]+)?[^\s,;]+)/gi,
+      redactSensitiveMatch
+    )
+    .replace(
+      /(["']?)(\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)/gi,
+      redactSensitiveMatch
     )
     .replace(/\b(Bearer|JWT)\s+[^\s,;]+/gi, '$1 [REDACTED]');
 
