@@ -23,6 +23,24 @@ describe('sanitizeAnalyticsPath', () => {
     );
   });
 
+  it('redacts short IDs and tokens on known dynamic routes without params', () => {
+    expect(sanitizeAnalyticsPath('/system/users/42')).toBe(
+      '/system/users/:dynamic'
+    );
+    expect(
+      sanitizeAnalyticsPath('/user/delete/confirm/reset-secret')
+    ).toBe('/user/delete/confirm/:dynamic');
+  });
+
+  it('redacts organization slugs and strips query strings', () => {
+    expect(sanitizeAnalyticsPath('/org/client-acme/dashboard?token=private')).toBe(
+      '/org/:dynamic/dashboard'
+    );
+    expect(sanitizeAnalyticsPath('/user/home?token=private')).toBe(
+      '/user/home'
+    );
+  });
+
   it('fails closed for missing and invalid paths', () => {
     expect(sanitizeAnalyticsPath(null)).toBe('/unresolved');
     expect(sanitizeAnalyticsPath('https://nexus.example/user/home')).toBe(

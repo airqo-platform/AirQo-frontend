@@ -41,10 +41,9 @@ loadEnvConfig(projectRoot);
 
 const server = spawn(process.execPath, [serverPath], {
   cwd: projectRoot,
-  // HOSTNAME is set by some Windows and container runtimes. For this local
-  // yarn start command, bind to loopback so Next reports localhost and does
-  // not expose the development server on the machine's network interface.
-  env: { ...process.env, HOSTNAME: 'localhost' },
+  // Respect an explicit bind address (for example, 0.0.0.0); use loopback only
+  // when the environment does not configure HOSTNAME.
+  env: { ...process.env, HOSTNAME: process.env.HOSTNAME ?? 'localhost' },
   stdio: 'inherit',
 });
 

@@ -6,13 +6,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: [
-        '/system/',
-        '/console/',
-        '/api/',
-        '/org-invite',
-        '/request-organization',
-      ],
+      disallow: ['/system/', '/console/', '/api/', '/request-organization'],
     },
     sitemap: publicSiteOrigin + '/sitemap.xml',
   };

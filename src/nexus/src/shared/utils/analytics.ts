@@ -54,6 +54,7 @@ const isSensitiveAnalyticsKey = (key: string): boolean => {
     normalizedKey === 'has_token' ||
     normalizedKey === 'token_status' ||
     normalizedKey === 'distinct_id' ||
+    normalizedKey === '$anon_distinct_id' ||
     normalizedKey === '$device_id' ||
     normalizedKey === '$session_id'
   ) {
@@ -71,34 +72,6 @@ const isSensitiveAnalyticsKey = (key: string): boolean => {
   );
 };
 
-const sanitizeAnalyticsProperties = (
-  properties: Record<string, unknown>
-): Record<string, unknown> =>
-  Object.entries(properties).reduce<Record<string, unknown>>(
-    (sanitized, [key, value]) => {
-      if (isSensitiveAnalyticsKey(key) || value === undefined) {
-        return sanitized;
-      }
-
-      if (Array.isArray(value)) {
-        sanitized[key] = value.map(item =>
-          item && typeof item === 'object' && !Array.isArray(item)
-            ? sanitizeAnalyticsProperties(item as Record<string, unknown>)
-            : item
-        );
-      } else if (value && typeof value === 'object') {
-        sanitized[key] = sanitizeAnalyticsProperties(
-          value as Record<string, unknown>
-        );
-      } else {
-        sanitized[key] = value;
-      }
-
-      return sanitized;
-    },
-    {}
-  );
-
 const sanitizeAnalyticsUrl = (value: string): string | null => {
   try {
     const url = new URL(value, 'https://analytics.invalid');
@@ -109,28 +82,83 @@ const sanitizeAnalyticsUrl = (value: string): string | null => {
   }
 };
 
+const isAnalyticsUrlKey = (key: string): boolean =>
+  /(?:url|referrer|page_location)$/i.test(key);
+
+const isAnalyticsPathKey = (key: string): boolean =>
+  /(?:^|_)(?:path|pathname|page_path)$/i.test(key);
+
+const sanitizeAnalyticsProperties = (
+  properties: Record<string, unknown>
+): Record<string, unknown> =>
+  Object.entries(properties).reduce<Record<string, unknown>>(
+    (sanitized, [key, value]) => {
+      if (isSensitiveAnalyticsKey(key) || value === undefined) {
+        return sanitized;
+      }
+
+      let sanitizedValue: unknown = value;
+      if (Array.isArray(value)) {
+        sanitizedValue = value
+          .map(item =>
+            item && typeof item === 'object' && !Array.isArray(item)
+              ? sanitizeAnalyticsProperties(item as Record<string, unknown>)
+              : sanitizeAnalyticsPropertyValue(key, item)
+          )
+          .filter(item => item !== undefined);
+      } else if (value && typeof value === 'object') {
+        sanitizedValue = sanitizeAnalyticsProperties(
+          value as Record<string, unknown>
+        );
+      } else {
+        sanitizedValue = sanitizeAnalyticsPropertyValue(key, value);
+      }
+
+      if (sanitizedValue !== undefined) sanitized[key] = sanitizedValue;
+      return sanitized;
+    },
+    {}
+  );
+
+const sanitizeAnalyticsPropertyValue = (
+  key: string,
+  value: unknown
+): unknown => {
+  if (typeof value !== 'string') return value;
+
+  if (isAnalyticsUrlKey(key)) {
+    return sanitizeAnalyticsUrl(value) ?? undefined;
+  }
+
+  if (isAnalyticsPathKey(key)) {
+    return sanitizeAnalyticsPath(value.split(/[?#]/, 1)[0]);
+  }
+
+  return value;
+};
+
+/** Safe GA4 location parameters that override the SDK's full-URL defaults. */
+export const getSanitizedAnalyticsPageContext = (): Record<string, string> => {
+  if (typeof window === 'undefined') return {};
+
+  const pageLocation = sanitizeAnalyticsUrl(window.location.href);
+  const pageReferrer = document.referrer
+    ? sanitizeAnalyticsUrl(document.referrer)
+    : null;
+
+  return {
+    ...(pageLocation ? { page_location: pageLocation } : {}),
+    ...(pageReferrer ? { page_referrer: pageReferrer } : {}),
+  };
+};
+
 /** Sanitize SDK-enriched URLs as well as properties supplied by the app. */
 export const sanitizePostHogEvent: BeforeSendFn = event => {
   if (!event) return null;
 
   const properties = sanitizeAnalyticsProperties(
-    event.properties as Record<string, unknown>
+    (event.properties || {}) as Record<string, unknown>
   );
-
-  for (const [key, value] of Object.entries(properties)) {
-    if (typeof value !== 'string') continue;
-
-    if (/(?:url|referrer)$/i.test(key)) {
-      const sanitizedUrl = sanitizeAnalyticsUrl(value);
-      if (sanitizedUrl) {
-        properties[key] = sanitizedUrl;
-      } else {
-        delete properties[key];
-      }
-    } else if (/(?:pathname|page_path)$/i.test(key)) {
-      properties[key] = sanitizeAnalyticsPath(value);
-    }
-  }
 
   return {
     ...event,
@@ -214,6 +242,7 @@ export const captureGoogleAnalyticsEvent = (
       category,
       action,
       app_name: AIRQO_APP_NAME,
+      ...getSanitizedAnalyticsPageContext(),
     } as never);
   } catch (error) {
     console.warn('Google Analytics tracking failed:', error);
@@ -229,8 +258,9 @@ export const trackPageView = (page: string) => {
   try {
     ReactGA.send({
       hitType: 'pageview',
-      page: sanitizeAnalyticsPath(page),
+      page: sanitizeAnalyticsPath(page.split(/[?#]/, 1)[0]),
       app_name: AIRQO_APP_NAME,
+      ...getSanitizedAnalyticsPageContext(),
     } as never);
   } catch (error) {
     console.warn('Google Analytics pageview tracking failed:', error);

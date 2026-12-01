@@ -1,12 +1,7 @@
 import type { MetadataRoute } from 'next';
-import { publicSiteOrigin } from '@/shared/lib/site-url';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [
-    {
-      url: publicSiteOrigin,
-      changeFrequency: 'monthly',
-      priority: 1,
-    },
-  ];
+  // Nexus has no indexable public landing page. The root redirects to an
+  // authenticated, noindex route, so it should not be advertised in a sitemap.
+  return [];
 }

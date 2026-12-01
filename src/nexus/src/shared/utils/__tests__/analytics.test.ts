@@ -1,8 +1,34 @@
 import type { CaptureResult, PostHog } from 'posthog-js';
-import { capturePostHogEvent, sanitizePostHogEvent } from '../analytics';
+import ReactGA from 'react-ga4';
+import {
+  captureGoogleAnalyticsEvent,
+  capturePostHogEvent,
+  sanitizePostHogEvent,
+  trackPageView,
+} from '../analytics';
+
+jest.mock('react-ga4', () => ({
+  __esModule: true,
+  default: { event: jest.fn(), send: jest.fn() },
+}));
+
+jest.mock('../analyticsConstants', () => ({
+  AIRQO_APP_NAME: 'AirQo Nexus',
+  AIRQO_APP_VERSION: 'test-version',
+  GA_MEASUREMENT_ID: 'G-TEST',
+}));
 
 describe('PostHog analytics privacy boundary', () => {
   const originalKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.history.replaceState({}, '', '/');
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: '',
+    });
+  });
 
   afterEach(() => {
     if (originalKey === undefined) {
@@ -86,5 +112,87 @@ describe('PostHog analytics privacy boundary', () => {
       })
     );
     expect(sanitized?.properties).not.toHaveProperty('email');
+  });
+
+  it('recursively sanitizes URLs in event, $set and $set_once properties', () => {
+    const sanitized = sanitizePostHogEvent({
+      uuid: 'event-id',
+      event: '$identify',
+      properties: {
+        $anon_distinct_id: 'anonymous-id',
+        nested: {
+          page_location:
+            'https://nexus.example/user/delete/confirm/short-token?code=secret',
+          page_path: '/system/users/42?token=secret',
+          safe_value: 'retained',
+        },
+      },
+      $set: {
+        current_url:
+          'https://nexus.example/system/users/42?access_token=private',
+        safe_scalar: 'kept',
+      },
+      $set_once: {
+        $initial_current_url:
+          'https://nexus.example/user/delete/confirm/reset-secret?token=private',
+        $initial_referrer: 'https://referrer.example/user/home?code=private',
+        nested: {
+          route_path: '/system/users/17?secret=private',
+          safe_count: 3,
+        },
+      },
+    } as CaptureResult);
+
+    expect(sanitized?.properties).toEqual({
+      $anon_distinct_id: 'anonymous-id',
+      nested: {
+        page_location:
+          'https://nexus.example/user/delete/confirm/:dynamic',
+        page_path: '/system/users/:dynamic',
+        safe_value: 'retained',
+      },
+    });
+    expect(sanitized?.$set).toEqual({
+      current_url: 'https://nexus.example/system/users/:dynamic',
+      safe_scalar: 'kept',
+    });
+    expect(sanitized?.$set_once).toEqual({
+      $initial_current_url:
+        'https://nexus.example/user/delete/confirm/:dynamic',
+      $initial_referrer: 'https://referrer.example/user/home',
+      nested: { route_path: '/system/users/:dynamic', safe_count: 3 },
+    });
+  });
+
+  it('overrides Google Analytics URL defaults with sanitized page context', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/user/delete/confirm/short-token?token=private#fragment'
+    );
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://referrer.example/user/home?code=private',
+    });
+
+    captureGoogleAnalyticsEvent('engagement', 'click', {
+      page_location: 'https://attacker.example/?token=private',
+    });
+    trackPageView('/user/delete/confirm/short-token?token=private');
+
+    expect(ReactGA.event).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page_location: 'http://localhost/user/delete/confirm/:dynamic',
+        page_referrer: 'https://referrer.example/user/home',
+      })
+    );
+    expect(ReactGA.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hitType: 'pageview',
+        page: '/user/delete/confirm/:dynamic',
+        page_location: 'http://localhost/user/delete/confirm/:dynamic',
+        page_referrer: 'https://referrer.example/user/home',
+      })
+    );
   });
 });
