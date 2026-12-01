@@ -33,7 +33,10 @@ export default function CollocationsPage() {
   const access = useNavigationAccess()
   const [tab, setTab] = useState("running")
   const [search, setSearch] = useState("")
-  const [page, setPage] = useState(0)
+  // The page belongs to the organisation it was chosen in, so switching organisations starts at the first page.
+  const [paging, setPaging] = useState({ group: activeGroup, page: 0 })
+  const page = paging.group === activeGroup ? paging.page : 0
+  const setPage = (next: number) => setPaging({ group: activeGroup, page: next })
   const statuses = TABS.find((t) => t.id === tab)?.statuses ?? []
   const { data, isLoading, error } = useCollocationSessions(activeGroup || "", {
     status: statuses.length ? statuses : undefined, search: search || undefined, skip: page * PAGE_SIZE, limit: PAGE_SIZE,
@@ -61,12 +64,12 @@ export default function CollocationsPage() {
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div role="tablist" aria-label="Session status" className="inline-flex rounded-lg border bg-muted/40 p-1">
+        <div role="group" aria-label="Session status" className="inline-flex rounded-lg border bg-muted/40 p-1">
           {TABS.map((t) => (
             <button
               key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
+              type="button"
+              aria-pressed={tab === t.id}
               onClick={() => { setTab(t.id); setPage(0) }}
               className={cn(
                 "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
@@ -151,8 +154,8 @@ export default function CollocationsPage() {
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>{page * PAGE_SIZE + 1}–{Math.min(total, (page + 1) * PAGE_SIZE)} of {total}</span>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-            <Button variant="outline" size="sm" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
+            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>Next</Button>
           </div>
         </div>
       )}

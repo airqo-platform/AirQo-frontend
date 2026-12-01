@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react"
 import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from "recharts"
+import { AqAlertTriangle, AqRefreshCw01 } from "@airqo/icons-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -12,7 +13,7 @@ import { LifecycleBadge } from "@/components/diagnostics/DiagnosticBadges"
 import { ToneBadge, VerdictBadge } from "@/components/collocation/CollocationBadges"
 import { toast } from "@/hooks/use-toast"
 import { useCollocationDiagnosis, useCollocationSeries } from "@/hooks/use-collocation"
-import { causeTitleFor, deviceDayRows, fmt, matrixColor, seriesToRows, seriesToScatter } from "@/lib/collocation"
+import { calendarDate, causeTitleFor, deviceDayRows, fmt, matrixColor, seriesToRows, seriesToScatter } from "@/lib/collocation"
 import { cn } from "@/lib/utils"
 import { collocationService } from "@/services/collocation.service"
 import type { Averaging, SessionDetail } from "@/types/collocation.types"
@@ -20,6 +21,19 @@ import type { Averaging, SessionDetail } from "@/types/collocation.types"
 const DEVICE_COLORS = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#0891b2", "#dc2626", "#4f46e5", "#65a30d", "#c026d3", "#0d9488"]
 const tick = (value: string, averaging: Averaging) =>
   averaging === "24h" ? value.slice(5) : new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })
+
+/** A request that failed with nothing to show: what went wrong and a way to try again. */
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <Card className="border-dashed">
+      <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+        <AqAlertTriangle aria-hidden className="h-8 w-8 text-amber-500" />
+        <p className="text-sm text-muted-foreground">{message}</p>
+        <Button variant="outline" onClick={onRetry} className="gap-2"><AqRefreshCw01 className="h-4 w-4" />Try again</Button>
+      </CardContent>
+    </Card>
+  )
+}
 
 // ── Agreement ────────────────────────────────────────────────────────────────
 
@@ -39,6 +53,9 @@ export function AgreementTab({ group, session }: { group: string; session: Sessi
   const pairwise = session.result?.pairwise
 
   if (series.isLoading) return <Skeleton className="h-80 w-full" />
+  if (series.isError && !series.data) {
+    return <LoadError message={series.error.message || "Couldn't load the chart data."} onRetry={() => series.refetch()} />
+  }
   if (!series.data || !series.data.times.length) {
     return <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">No readings in this session yet.</CardContent></Card>
   }
@@ -172,10 +189,11 @@ function PairwiseMatrix({ ids, r, names }: { ids: string[]; r: (number | null)[]
 // ── Diagnosis ────────────────────────────────────────────────────────────────
 
 export function DiagnosisTab({ group, session }: { group: string; session: SessionDetail }) {
-  const { data, isLoading } = useCollocationDiagnosis(group, session.id)
+  const { data, isLoading, isError, error, refetch } = useCollocationDiagnosis(group, session.id)
   const grid = useMemo(() => deviceDayRows(data?.devices ?? []), [data])
   const [day, setDay] = useState<string | null>(null)
   if (isLoading) return <Skeleton className="h-80 w-full" />
+  if (isError && !data) return <LoadError message={error?.message || "Couldn't load the diagnosis."} onRetry={() => refetch()} />
   if (!data || !grid.days.length) {
     return <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">No daily diagnoses for these devices in this session yet. The diagnosis runs nightly.</CardContent></Card>
   }
@@ -205,7 +223,7 @@ export function DiagnosisTab({ group, session }: { group: string; session: Sessi
       </Card>
       {day && (
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">{new Date(day).toLocaleDateString(undefined, { dateStyle: "full" })}</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-base">{calendarDate(day).toLocaleDateString(undefined, { dateStyle: "full" })}</CardTitle></CardHeader>
           <CardContent className="divide-y">
             {dayDevices.map(({ d, entry }) => (
               <div key={d.device_id} className="flex flex-wrap items-center gap-2 py-2 text-sm">

@@ -10,5 +10,6 @@ export default function NewCollocationPage() {
   if (loading || !activeGroup) {
     return <div className="p-6 max-w-4xl mx-auto space-y-3"><Skeleton className="h-8 w-64" /><Skeleton className="h-96 w-full" /></div>
   }
-  return <NewSessionWizard group={activeGroup} />
+  // Keyed by organisation: switching organisations starts a clean draft rather than carrying devices across.
+  return <NewSessionWizard key={activeGroup} group={activeGroup} />
 }

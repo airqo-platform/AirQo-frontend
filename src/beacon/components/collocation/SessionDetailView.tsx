@@ -21,7 +21,7 @@ import { DevicesTab } from "@/components/collocation/SessionDevicesTab"
 import { OverviewTab, type SessionTab } from "@/components/collocation/SessionOverviewTab"
 import { toast } from "@/hooks/use-toast"
 import { useCollocationActions, useCollocationSession } from "@/hooks/use-collocation"
-import { distanceLabel, sessionPeriod, sessionWhy } from "@/lib/collocation"
+import { distanceLabel, fromLocalInputValue, sessionPeriod, sessionWhy, toLocalInputValue } from "@/lib/collocation"
 import { ROUTES } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
 import { CollocationApiError } from "@/services/collocation.service"
@@ -189,15 +189,13 @@ function EditDialog({ group, session, onClose }: { group: string; session: Sessi
   const finished = session.status === "completed" || session.status === "cancelled"
   const [name, setName] = useState(session.name)
   const [notes, setNotes] = useState(session.notes || "")
-  const [endAt, setEndAt] = useState(session.end_at ? session.end_at.slice(0, 16) : "")
+  // The end on the viewer's clock; it's sent only when changed, so saving a rename keeps the exact instant.
+  const initialEnd = toLocalInputValue(session.end_at)
+  const [endAt, setEndAt] = useState(initialEnd)
   const save = async () => {
+    const end = endAt === initialEnd ? {} : endAt ? { end_at: fromLocalInputValue(endAt) } : session.end_at ? { clear_end_at: true } : {}
     try {
-      await update.mutateAsync({
-        id: session.id,
-        input: finished
-          ? { name, notes }
-          : { name, notes, ...(endAt ? { end_at: new Date(endAt).toISOString() } : session.end_at ? { clear_end_at: true } : {}) },
-      })
+      await update.mutateAsync({ id: session.id, input: finished ? { name, notes } : { name, notes, ...end } })
       toast({ title: "Saved" })
       onClose()
     } catch (error) {

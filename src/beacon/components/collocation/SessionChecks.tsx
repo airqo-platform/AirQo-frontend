@@ -37,7 +37,7 @@ export const VERDICT_FILL: Record<Verdict, string> = {
   insufficient_data: "bg-slate-300 dark:bg-slate-600",
 }
 
-const STATUS_WORD: Record<ReasonStatus, string> = {
+export const STATUS_WORD: Record<ReasonStatus, string> = {
   fail: "Fails", warn: "Close to the limit", pass: "Passes", na: "Couldn't be checked", info: "For information",
 }
 

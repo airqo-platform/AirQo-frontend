@@ -6,7 +6,7 @@ import { AqAlertTriangle, AqCheckCircle, AqXCircle } from "@airqo/icons-react"
 import { LikelyCauseCard } from "@/components/diagnostics/DeviceDiagnosisParts"
 import { ToneBadge } from "@/components/collocation/CollocationBadges"
 import {
-  CheckGauge, SectionLabel, STATUS_CELL, STATUS_TEXT, StatusIcon, VERDICT_FILL, VERDICT_TEXT,
+  CheckGauge, SectionLabel, STATUS_CELL, STATUS_TEXT, STATUS_WORD, StatusIcon, VERDICT_FILL, VERDICT_TEXT,
 } from "@/components/collocation/SessionChecks"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -24,20 +24,28 @@ export type SessionTab = "overview" | "devices" | "agreement" | "diagnosis" | "r
 const judged = (session: SessionDetail) => session.devices.filter((d) => d.result)
 const isApart = (session: SessionDetail) =>
   Boolean(session.result?.placement?.apart || session.result?.session_reasons?.some((r) => r.code === "devices_apart"))
+/** The placement panel needs the devices' sites (missing on older API versions) in more than one place. */
+const showsPlacement = (session: SessionDetail, clusters: SiteCluster[] = siteClusters(judged(session))) =>
+  isApart(session) && clusters.length > 1
 
 export function OverviewTab({ session, onOpenTab }: { session: SessionDetail; onOpenTab: (tab: SessionTab) => void }) {
   const result = session.result
   if (!result) {
     return (
       <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">
-        {session.status === "draft" ? "Start the session to collect results." : "Results appear after the next data sync (nightly), or choose Refresh."}
+        {session.status === "draft"
+          ? "Start the session to collect results."
+          : session.status === "cancelled"
+            ? "This session was cancelled before any results were saved."
+            : "Results appear after the next data sync (nightly), or choose Refresh."}
       </CardContent></Card>
     )
   }
   const day = (result.computed_at || new Date().toISOString()).slice(0, 10)
-  const apart = isApart(session)
-  const groupFindings = (result.findings || []).filter((f) => !(apart && f.cause_code.startsWith("COLLOCATION_NOT_TOGETHER")))
-  const notes = result.data_notes.filter((n) => !(apart && n.startsWith("The devices are registered")))
+  // The placement panel explains these itself; when it can't show, keep the finding and the note.
+  const placementShown = showsPlacement(session)
+  const groupFindings = (result.findings || []).filter((f) => !(placementShown && f.cause_code.startsWith("COLLOCATION_NOT_TOGETHER")))
+  const notes = result.data_notes.filter((n) => !(placementShown && n.startsWith("The devices are registered")))
   return (
     <div className="space-y-5">
       <VerdictHero session={session} />
@@ -125,7 +133,7 @@ function VerdictHero({ session }: { session: SessionDetail }) {
   const counts = session.verdict_counts
   const top = why?.causes[0]
   const clusters = siteClusters(devices)
-  const apart = isApart(session) && clusters.length > 1
+  const apart = showsPlacement(session, clusters)
   const precision = result.session_reasons?.find((r) => r.code === "precision")
 
   let body: string = why?.headline || verdictMeta(verdict).description
@@ -161,7 +169,7 @@ function VerdictHero({ session }: { session: SessionDetail }) {
             </div>
             <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(total, 12)}, minmax(0, 1fr))` }}>
               {devices.slice(0, 12).map((d, i) => (
-                <div key={d.device_id} className="flex min-w-0 flex-col gap-1.5" title={`${d.device_name}: ${verdictMeta(d.result!.verdict).label}`}>
+                <div key={d.device_id} className="flex min-w-0 flex-col gap-1.5" title={`${d.device_name || d.device_id}: ${verdictMeta(d.result!.verdict).label}`}>
                   <span className={cn("h-2 rounded-full", VERDICT_FILL[d.result!.verdict])} />
                   <span className="truncate text-xs text-muted-foreground">{names[i]}</span>
                 </div>
@@ -354,7 +362,7 @@ function ChecksGrid({ session }: { session: SessionDetail }) {
           {rows.map(({ device, cells }) => (
             <TableRow key={device.device_id} className="hover:bg-transparent">
               <TableCell className="px-6 py-3.5">
-                <div className="font-semibold">{device.device_name}</div>
+                <div className="font-semibold">{device.device_name || device.device_id}</div>
                 {siteLabel(device) && <div className="text-xs text-muted-foreground">{siteLabel(device)}</div>}
               </TableCell>
               {cells.map((cell) => (
@@ -362,6 +370,8 @@ function ChecksGrid({ session }: { session: SessionDetail }) {
                   <span className={cn("font-semibold", cell.status === "fail" || cell.status === "warn" ? STATUS_TEXT[cell.status] : cell.value === null && "text-muted-foreground")}>
                     {cell.value === null ? "—" : cell.text}
                   </span>
+                  {/* The gauge's colour carries the status, so say it for screen readers too. */}
+                  {cell.status && <span className="sr-only">{`, ${STATUS_WORD[cell.status].toLowerCase()}`}</span>}
                   <CheckGauge spec={cell.gauge} status={cell.status} className="mt-2 max-w-[140px]" />
                 </TableCell>
               ))}

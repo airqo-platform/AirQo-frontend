@@ -19,10 +19,13 @@ import { useCollocationActions, useCollocationCandidates, useReferenceMonitors, 
 import {
   MAX_BACKFILL_DAYS,
   NEAR_REFERENCE_METERS,
+  TONE_CLASSES,
   applicableChecks,
   distanceLabel,
+  fromLocalInputValue,
   isStale,
   pct,
+  toLocalInputValue,
   validateWizard,
   type WizardState,
 } from "@/lib/collocation"
@@ -39,9 +42,6 @@ const STEPS = [
   { id: "review", label: "Review" },
 ] as const
 type StepId = (typeof STEPS)[number]["id"]
-
-const toInputValue = (iso: string | null) => (iso ? iso.slice(0, 16) : "")
-const fromInputValue = (value: string) => (value ? new Date(value).toISOString() : null)
 
 export function NewSessionWizard({ group }: { group: string }) {
   const router = useRouter()
@@ -62,6 +62,8 @@ export function NewSessionWizard({ group }: { group: string }) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [deviceInfo, setDeviceInfo] = useState<Record<string, CandidateDevice>>({})
   const [busyOverride, setBusyOverride] = useState(false)
+  // The coordinates as typed, so "-" and "0." survive until the number is complete.
+  const [coordText, setCoordText] = useState({ latitude: "", longitude: "" })
 
   const candidates = useCollocationCandidates(group, { search: search || undefined, limit: 100 }, step === "devices" || step === "location")
   const deviceList = candidates.data?.devices ?? []
@@ -119,6 +121,14 @@ export function NewSessionWizard({ group }: { group: string }) {
   }, [chosen])
 
   const submit = async (startNow: boolean) => {
+    // Rules that depend on the time can lapse while Review is open (a scheduled start passing, say).
+    const current = validateWizard(state, new Date()) as Record<string, string[]>
+    const failing = STEPS.find((s) => current[s.id]?.length)
+    if (failing) {
+      setStep(failing.id)
+      toast({ title: "Check the details", description: current[failing.id][0], variant: "destructive" })
+      return
+    }
     const input: SessionCreateInput = {
       name: state.name.trim(), notes: notes || null,
       start_now: startNow,
@@ -213,7 +223,7 @@ export function NewSessionWizard({ group }: { group: string }) {
                   ))}
                 </div>
                 {state.startMode !== "now" && (
-                  <Input type="datetime-local" aria-label="Start time" value={toInputValue(state.startAt)} onChange={(e) => set("startAt", fromInputValue(e.target.value))} className="max-w-xs" />
+                  <Input type="datetime-local" aria-label="Start time" value={toLocalInputValue(state.startAt)} onChange={(e) => set("startAt", fromLocalInputValue(e.target.value))} className="max-w-xs" />
                 )}
                 {state.startMode === "past" && (
                   <p className="text-xs text-muted-foreground">Up to {MAX_BACKFILL_DAYS} days back: older hourly readings are no longer kept.</p>
@@ -240,7 +250,7 @@ export function NewSessionWizard({ group }: { group: string }) {
                   <Button type="button" size="sm" variant={state.endMode === "date" ? "default" : "outline"} onClick={() => set("endMode", "date")}>Pick a date</Button>
                 </div>
                 {state.endMode === "date" && (
-                  <Input type="datetime-local" aria-label="End time" value={toInputValue(state.endAt)} onChange={(e) => set("endAt", fromInputValue(e.target.value))} className="max-w-xs" />
+                  <Input type="datetime-local" aria-label="End time" value={toLocalInputValue(state.endAt)} onChange={(e) => set("endAt", fromLocalInputValue(e.target.value))} className="max-w-xs" />
                 )}
               </div>
               <div className="space-y-1.5">
@@ -270,13 +280,21 @@ export function NewSessionWizard({ group }: { group: string }) {
                   <Input type="search" placeholder="Search devices" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" />
                   <div className="max-h-[420px] overflow-y-auto rounded-lg border divide-y">
                     {candidates.isLoading && <p className="p-4 text-sm text-muted-foreground">Loading devices…</p>}
-                    {!candidates.isLoading && deviceList.length === 0 && <p className="p-4 text-sm text-muted-foreground">No devices match.</p>}
+                    {candidates.isError && !candidates.data && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+                        <span className="text-destructive">{candidates.error.message || "Couldn't load devices."}</span>
+                        <Button type="button" size="sm" variant="outline" onClick={() => candidates.refetch()}>Try again</Button>
+                      </div>
+                    )}
+                    {candidates.data && deviceList.length === 0 && <p className="p-4 text-sm text-muted-foreground">No devices match.</p>}
                     {deviceList.map((d) => {
                       const checked = state.deviceIds.includes(d.device_id)
                       const busy = d.busy
+                      // A period that has already ended doesn't hold its devices, so a busy device can join it.
+                      const blocked = Boolean(busy) && !periodEnded
                       return (
-                        <label key={d.device_id} className={cn("flex items-center gap-3 px-3 py-2.5", busy ? "opacity-60" : "cursor-pointer hover:bg-muted/50")}>
-                          <Checkbox checked={checked} disabled={Boolean(busy)} onCheckedChange={() => toggleDevice(d)} aria-label={`Choose ${d.device_name}`} />
+                        <label key={d.device_id} className={cn("flex items-center gap-3 px-3 py-2.5", blocked ? "opacity-60" : "cursor-pointer hover:bg-muted/50")}>
+                          <Checkbox checked={checked} disabled={blocked} onCheckedChange={() => toggleDevice(d)} aria-label={`Choose ${d.device_name}`} />
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium truncate">{d.device_name}</span>
                             <span className="block text-xs text-muted-foreground truncate">
@@ -331,13 +349,21 @@ export function NewSessionWizard({ group }: { group: string }) {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="lat">Latitude</Label>
-                      <Input id="lat" inputMode="decimal" value={state.latitude ?? ""} placeholder={site ? String(site.latitude) : "0.3476"}
-                        onChange={(e) => setState((s) => ({ ...s, latitude: e.target.value === "" ? null : Number(e.target.value), siteId: null }))} />
+                      <Input id="lat" inputMode="decimal" value={state.latitude === null ? "" : coordText.latitude} placeholder={site ? String(site.latitude) : "0.3476"}
+                        onChange={(e) => {
+                          const text = e.target.value
+                          setCoordText((c) => ({ ...c, latitude: text }))
+                          setState((s) => ({ ...s, latitude: text.trim() === "" ? null : Number(text), siteId: null }))
+                        }} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="lon">Longitude</Label>
-                      <Input id="lon" inputMode="decimal" value={state.longitude ?? ""} placeholder={site ? String(site.longitude) : "32.5825"}
-                        onChange={(e) => setState((s) => ({ ...s, longitude: e.target.value === "" ? null : Number(e.target.value), siteId: null }))} />
+                      <Input id="lon" inputMode="decimal" value={state.longitude === null ? "" : coordText.longitude} placeholder={site ? String(site.longitude) : "32.5825"}
+                        onChange={(e) => {
+                          const text = e.target.value
+                          setCoordText((c) => ({ ...c, longitude: text }))
+                          setState((s) => ({ ...s, longitude: text.trim() === "" ? null : Number(text), siteId: null }))
+                        }} />
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -488,7 +514,9 @@ export function NewSessionWizard({ group }: { group: string }) {
                 </p>
               )}
               {periodEnded && (
-                <ToneBadge tone="info">This period has already ended, so the session is analysed and completed straight away; its devices stay free.</ToneBadge>
+                <p className={cn("rounded-lg border px-3 py-2 text-xs font-medium", TONE_CLASSES.info)}>
+                  This period has already ended, so the session is analysed and completed straight away; its devices stay free.
+                </p>
               )}
               {busyOverride && (
                 <ToneBadge tone="warn">Busy devices will be left out when you submit again</ToneBadge>

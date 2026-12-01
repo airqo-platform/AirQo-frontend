@@ -75,7 +75,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
   const remove = async (device: SessionDevice) => {
     try {
       await update.mutateAsync({ id: session.id, input: { remove_device_ids: [device.device_id] } })
-      toast({ title: `${device.device_name} left the session` })
+      toast({ title: `${device.device_name || device.device_id} left the session` })
     } catch (error) {
       toast({ title: "Couldn't remove it", description: (error as Error).message, variant: "destructive" })
     }
@@ -123,6 +123,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
             )}
             {shown.map((d) => {
               const r = d.result
+              const name = d.device_name || d.device_id
               const expanded = open === d.device_id
               const chips = rowChips(d)
               const cell = (code: string) => {
@@ -134,7 +135,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
                   <TableRow className={cn("align-top", expanded && "border-b-0 bg-muted/40 hover:bg-muted/40")}>
                     <TableCell className="px-5 py-3.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">{d.device_name}</span>
+                        <span className="font-semibold">{name}</span>
                         {r && <VerdictPill verdict={r.verdict} />}
                       </div>
                       <div className="text-xs text-muted-foreground">
@@ -155,7 +156,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
                     {hasRef && <TableCell className="py-3.5 text-right">{r ? cell("reference_r2") : "—"}</TableCell>}
                     <TableCell className="py-2.5 pr-5">
                       <Button variant="ghost" size="icon" className={cn("h-8 w-8", expanded && "bg-muted")} aria-expanded={expanded}
-                        aria-label={`${expanded ? "Hide" : "Show"} ${d.device_name}'s checks`} onClick={() => setOpen(expanded ? null : d.device_id)}>
+                        aria-label={`${expanded ? "Hide" : "Show"} ${name}'s checks`} onClick={() => setOpen(expanded ? null : d.device_id)}>
                         {expanded ? <AqChevronUp className="h-4 w-4" /> : <AqChevronDown className="h-4 w-4" />}
                       </Button>
                     </TableCell>
@@ -177,7 +178,7 @@ export function DevicesTab({ group, session }: { group: string; session: Session
       <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Take {removing?.device_name} out of the session?</AlertDialogTitle>
+            <AlertDialogTitle>Take {removing?.device_name || removing?.device_id} out of the session?</AlertDialogTitle>
             <AlertDialogDescription>Its data so far stays in the results; from now on it’s free for other sessions.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -207,7 +208,23 @@ function CheckRow({ def, device, session }: { def: CheckDef; device: SessionDevi
 
 function DeviceDetail({ device, session, onRemove }: { device: SessionDevice; session: SessionDetail; onRemove?: () => void }) {
   const r = device.result
-  if (!r) return <p className="text-sm text-muted-foreground">No results for this device yet.</p>
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      <Button asChild size="sm" variant="outline"><Link href={`${ROUTES.DEVICES}/${device.device_id}`}>Open device</Link></Button>
+      {onRemove && (
+        <Button size="sm" variant="ghost" className="text-red-700 hover:text-red-800 dark:text-red-400" onClick={onRemove}>Take out of session</Button>
+      )}
+    </div>
+  )
+  // A device without results yet (in a draft, say) can still be opened or taken out.
+  if (!r) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">No results for this device yet.</p>
+        {actions}
+      </div>
+    )
+  }
   const codes = new Set(r.reasons.map((x) => x.code))
   const sections = (Object.keys(CHECK_SECTIONS) as CheckDef["section"][])
     .map((key) => ({ key, defs: CHECKS.filter((c) => c.section === key && codes.has(c.code)) }))
@@ -270,10 +287,7 @@ function DeviceDetail({ device, session, onRemove }: { device: SessionDevice; se
           </div>
         )}
         <CauseSummary findings={r.findings} />
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm" variant="outline"><Link href={`${ROUTES.DEVICES}/${device.device_id}`}>Open device</Link></Button>
-          {onRemove && <Button size="sm" variant="ghost" className="text-red-700 hover:text-red-800 dark:text-red-400" onClick={onRemove}>Take out of session</Button>}
-        </div>
+        {actions}
         {r.diagnosis?.days_diagnosed ? (
           <p className="text-xs text-muted-foreground">{r.diagnosis.days_diagnosed} days diagnosed{r.diagnosis.days_excluded ? `, ${r.diagnosis.days_excluded} set aside` : ""} · {verdictMeta(r.verdict).label}</p>
         ) : null}
@@ -288,14 +302,17 @@ function AddDevicesDialog({ group, session, onClose }: { group: string; session:
   const { update } = useCollocationActions(group)
   const candidates = useCollocationCandidates(group, { search: search || undefined, session_id: session.id, limit: 100 })
   const present = useMemo(() => new Set(session.devices.filter((d) => d.is_active).map((d) => d.device_id)), [session.devices])
+  const available = (candidates.data?.devices ?? []).filter((d) => !present.has(d.device_id))
   const add = async () => {
     try {
       await update.mutateAsync({ id: session.id, input: { add_device_ids: chosen } })
       toast({ title: `${chosen.length} device(s) added` })
       onClose()
     } catch (error) {
-      const e = error as CollocationApiError
-      toast({ title: "Couldn't add them", description: e.busy.length ? `${e.busy.length} device(s) are busy in another session.` : e.message, variant: "destructive" })
+      // Only the API's errors list busy devices; a network failure is a plain Error.
+      const busy = error instanceof CollocationApiError ? error.busy : []
+      const message = error instanceof Error ? error.message : undefined
+      toast({ title: "Couldn't add them", description: busy.length ? `${busy.length} device(s) are busy in another session.` : message, variant: "destructive" })
     }
   }
   return (
@@ -307,7 +324,17 @@ function AddDevicesDialog({ group, session, onClose }: { group: string; session:
         </DialogHeader>
         <Input type="search" placeholder="Search devices" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" />
         <div className="max-h-80 divide-y overflow-y-auto rounded-lg border">
-          {(candidates.data?.devices ?? []).filter((d) => !present.has(d.device_id)).map((d) => (
+          {candidates.isLoading && <p className="p-4 text-sm text-muted-foreground">Loading devices…</p>}
+          {candidates.isError && !candidates.data && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+              <span className="text-destructive">{candidates.error.message || "Couldn't load devices."}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => candidates.refetch()}>Try again</Button>
+            </div>
+          )}
+          {candidates.data && available.length === 0 && (
+            <p className="p-4 text-sm text-muted-foreground">{search ? "No devices match." : "No other devices to add."}</p>
+          )}
+          {available.map((d) => (
             <label key={d.device_id} className={cn("flex items-center gap-3 px-3 py-2", d.busy ? "opacity-60" : "cursor-pointer hover:bg-muted/50")}>
               <Checkbox disabled={Boolean(d.busy)} checked={chosen.includes(d.device_id)}
                 onCheckedChange={() => setChosen((c) => (c.includes(d.device_id) ? c.filter((x) => x !== d.device_id) : [...c, d.device_id]))} />
