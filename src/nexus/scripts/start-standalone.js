@@ -1,5 +1,6 @@
 const { spawn } = require('node:child_process');
 const { cpSync, existsSync, mkdirSync } = require('node:fs');
+const { isIP } = require('node:net');
 const path = require('node:path');
 const { loadEnvConfig } = require('@next/env');
 
@@ -39,11 +40,19 @@ if (existsSync(publicSource)) {
 process.env.NODE_ENV = 'production';
 loadEnvConfig(projectRoot);
 
+const configuredHostname = process.env.HOSTNAME?.trim();
+const hostname =
+  configuredHostname &&
+  (configuredHostname === 'localhost' || isIP(configuredHostname) !== 0)
+    ? configuredHostname
+    : 'localhost';
+
 const server = spawn(process.execPath, [serverPath], {
   cwd: projectRoot,
-  // Match Next.js's network-accessible default while respecting an explicit
-  // bind address supplied by the deployment environment.
-  env: { ...process.env, HOSTNAME: process.env.HOSTNAME || '0.0.0.0' },
+  // Shells can set HOSTNAME to the workstation name, which may bind Next.js
+  // to a LAN interface and make localhost unavailable. Accept explicit IP
+  // bind addresses (including 0.0.0.0) and otherwise use loopback.
+  env: { ...process.env, HOSTNAME: hostname },
   stdio: 'inherit',
 });
 
