@@ -167,6 +167,80 @@ describe('sanitizeErrorForLogging', () => {
       );
     });
 
+    it('redacts a quoted Digest authorization value with escaped quotes', () => {
+      const message = String.raw`Authorization: "Digest username=\"alice\", realm=\"example\", response=\"digest-secret\"" status: 401`;
+
+      expect(sanitizeErrorForLogging(message).message).toBe(
+        'Authorization: [REDACTED] status: 401'
+      );
+    });
+
+    it('consumes escaped quotes inside a quoted Authorization value', () => {
+      const escapedQuote = String.fromCharCode(92, 34);
+      const message =
+        'Request failed: {"authorization":"Digest username=' +
+        escapedQuote +
+        'alice' +
+        escapedQuote +
+        ', realm=' +
+        escapedQuote +
+        'example' +
+        escapedQuote +
+        ', response=' +
+        escapedQuote +
+        'digest-secret' +
+        escapedQuote +
+        '"}';
+
+      expect(sanitizeErrorForLogging(message).message).toBe(
+        'Request failed: {"authorization":"[REDACTED]"}'
+      );
+    });
+
+    it('redacts every parameter in an unquoted Digest authorization header', () => {
+      const message =
+        'Authorization: Digest username="alice", realm="example", nonce="nonce", uri="/api", response="digest-secret", qop=auth, nc=00000001, cnonce="client", opaque="opaque", algorithm=MD5\nNext-Header: keep-this';
+
+      expect(sanitizeErrorForLogging(message).message).toBe(
+        'Authorization: [REDACTED]\nNext-Header: keep-this'
+      );
+    });
+
+    it('redacts escaped JSON keys for all supported sensitive labels', () => {
+      const message = JSON.stringify(
+        JSON.stringify({
+          access_token: 'access-secret',
+          refresh_token: 'refresh-secret',
+          id_token: 'id-secret',
+          password: 'password-secret',
+          secret: 'secret-value',
+        })
+      );
+      const expected = JSON.stringify(
+        JSON.stringify({
+          access_token: '[REDACTED]',
+          refresh_token: '[REDACTED]',
+          id_token: '[REDACTED]',
+          password: '[REDACTED]',
+          secret: '[REDACTED]',
+        })
+      );
+
+      expect(sanitizeErrorForLogging(message).message).toBe(expected);
+    });
+
+    it('redacts the full Digest value from a JSON Authorization field', () => {
+      const message = JSON.stringify({
+        authorization:
+          'Digest username="alice", realm="example", response="digest-secret"',
+        requestId: 'request-123',
+      });
+
+      expect(sanitizeErrorForLogging(message).message).toBe(
+        '{"authorization":"[REDACTED]","requestId":"request-123"}'
+      );
+    });
+
     it('redacts password and JWT values in primitive messages', () => {
       expect(
         sanitizeErrorForLogging('password: "private" JWT abc.def.ghi').message

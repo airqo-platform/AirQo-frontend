@@ -45,13 +45,12 @@ const hostname =
   configuredHostname &&
   (configuredHostname === 'localhost' || isIP(configuredHostname) !== 0)
     ? configuredHostname
-    : 'localhost';
+    : '0.0.0.0';
 
 const server = spawn(process.execPath, [serverPath], {
   cwd: projectRoot,
-  // Shells can set HOSTNAME to the workstation name, which may bind Next.js
-  // to a LAN interface and make localhost unavailable. Accept explicit IP
-  // bind addresses (including 0.0.0.0) and otherwise use loopback.
+  // Keep explicit loopback/IP bindings, but preserve Next.js's network-
+  // accessible default when HOSTNAME is unset or contains a machine name.
   env: { ...process.env, HOSTNAME: hostname },
   stdio: 'inherit',
 });
