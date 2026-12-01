@@ -6,15 +6,6 @@ import {
   AqUpload01,
 } from '@airqo/icons-react';
 
-/**
- * Single switch for the adaptive homepage: when false the legacy homepage is
- * served instead. This is the only `NEXT_PUBLIC_HOME_*` read in the module —
- * `NEXT_PUBLIC_*` values are inlined at build time, so changing it requires a
- * rebuild rather than just a redeploy.
- */
-export const ADAPTIVE_HOME_ENABLED =
-  process.env.NEXT_PUBLIC_HOME_V2_ENABLED === 'true';
-
 export const OUTCOME_ACTIONS = [
   {
     id: 'compare-places',
