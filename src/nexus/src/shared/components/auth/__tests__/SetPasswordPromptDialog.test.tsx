@@ -22,7 +22,7 @@ jest.mock('@/shared/hooks', () => ({
 jest.mock('@/shared/components/ui', () => ({
   Banner: () => null,
   Input: ({ label, ...props }: { label: string }) => {
-    const React = require('react');
+    const React = jest.requireActual<typeof import('react')>('react');
     return React.createElement('input', {
       'aria-label': label,
       ...props,
@@ -46,7 +46,7 @@ jest.mock('@/shared/components/ui/dialog', () => ({
     secondaryAction: { label: string; onClick: () => void };
     children: ReactNode;
   }) => {
-    const React = require('react');
+    const React = jest.requireActual<typeof import('react')>('react');
     if (!isOpen) return null;
     return React.createElement(
       'div',

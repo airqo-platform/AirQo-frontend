@@ -146,8 +146,7 @@ describe('PostHog analytics privacy boundary', () => {
     expect(sanitized?.properties).toEqual({
       $anon_distinct_id: 'anonymous-id',
       nested: {
-        page_location:
-          'https://nexus.example/user/delete/confirm/:dynamic',
+        page_location: 'https://nexus.example/user/delete/confirm/:dynamic',
         page_path: '/system/users/:dynamic',
         safe_value: 'retained',
       },

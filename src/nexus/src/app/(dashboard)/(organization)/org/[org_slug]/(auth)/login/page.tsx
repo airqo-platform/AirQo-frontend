@@ -158,6 +158,7 @@ export default function OrgLoginPage() {
           errorMessage =
             'Service temporarily unavailable. Please try again later.';
           errorTitle = 'Service Unavailable';
+        }
 
         toast.error(errorTitle, errorMessage);
       } else {

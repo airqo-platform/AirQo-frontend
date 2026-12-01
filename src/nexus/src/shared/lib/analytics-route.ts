@@ -103,12 +103,10 @@ export const sanitizeAnalyticsPath = (
         // Keep the encoded value; opaque-looking encoded values are redacted below.
       }
 
-      return (
-        knownDynamicIndexes.has(index) ||
+      return knownDynamicIndexes.has(index) ||
         decodedSegment.includes('/') ||
         decodedSegment.includes('\\') ||
         looksLikeOpaqueIdentifier(decodedSegment)
-      )
         ? ':dynamic'
         : segment;
     })

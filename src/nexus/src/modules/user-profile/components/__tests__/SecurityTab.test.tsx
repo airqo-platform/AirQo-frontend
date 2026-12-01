@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { useSession } from 'next-auth/react';
 import { useUpdatePassword, useUser } from '@/shared/hooks';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import SecurityTab from '../SecurityTab';
 
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }));
@@ -12,12 +12,25 @@ jest.mock('@/shared/hooks', () => ({
 }));
 
 jest.mock('@/shared/components/ui', () => {
-  const React = require('react');
+  const React = jest.requireActual<typeof import('react')>('react');
+  const MockInput = React.forwardRef<HTMLInputElement, { label: string }>(
+    (props, ref) =>
+      React.createElement('input', { 'aria-label': props.label, ref })
+  );
+  MockInput.displayName = 'MockInput';
+
   return {
-    Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) =>
-      React.createElement('button', props, children),
-    Input: ({ label }: { label: string }) =>
-      React.createElement('input', { 'aria-label': label }),
+    Button: ({
+      children,
+      loading,
+      ...props
+    }: ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean }) =>
+      React.createElement(
+        'button',
+        { ...props, 'aria-busy': loading || undefined },
+        children
+      ),
+    Input: MockInput,
     Banner: ({ title }: { title: string }) =>
       React.createElement('div', null, title),
     toast: { error: jest.fn(), success: jest.fn() },
@@ -25,14 +38,14 @@ jest.mock('@/shared/components/ui', () => {
 });
 
 jest.mock('@/shared/components/ui/password-requirements', () => ({
-  PasswordRequirements: () => 'Password Requirements',
+  PasswordRequirements: () => null,
 }));
 
 jest.mock('../SettingsLayout', () => {
-  const React = require('react');
+  const React = jest.requireActual<typeof import('react')>('react');
   return {
     __esModule: true,
-    default: ({ children }: { children: unknown }) =>
+    default: ({ children }: { children: ReactNode }) =>
       React.createElement('section', null, children),
   };
 });

@@ -14,7 +14,7 @@ describe('sanitizeAnalyticsPath', () => {
       sanitizeAnalyticsPath(
         '/org/organization-name/sites/550e8400-e29b-41d4-a716-446655440000'
       )
-    ).toBe('/org/organization-name/sites/:dynamic');
+    ).toBe('/org/:dynamic/sites/:dynamic');
   });
 
   it('redacts email-like segments when route params are unavailable', () => {
@@ -27,15 +27,15 @@ describe('sanitizeAnalyticsPath', () => {
     expect(sanitizeAnalyticsPath('/system/users/42')).toBe(
       '/system/users/:dynamic'
     );
-    expect(
-      sanitizeAnalyticsPath('/user/delete/confirm/reset-secret')
-    ).toBe('/user/delete/confirm/:dynamic');
+    expect(sanitizeAnalyticsPath('/user/delete/confirm/reset-secret')).toBe(
+      '/user/delete/confirm/:dynamic'
+    );
   });
 
   it('redacts organization slugs and strips query strings', () => {
-    expect(sanitizeAnalyticsPath('/org/client-acme/dashboard?token=private')).toBe(
-      '/org/:dynamic/dashboard'
-    );
+    expect(
+      sanitizeAnalyticsPath('/org/client-acme/dashboard?token=private')
+    ).toBe('/org/:dynamic/dashboard');
     expect(sanitizeAnalyticsPath('/user/home?token=private')).toBe(
       '/user/home'
     );

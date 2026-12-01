@@ -86,7 +86,7 @@ const isAnalyticsUrlKey = (key: string): boolean =>
   /(?:url|referrer|page_location)$/i.test(key);
 
 const isAnalyticsPathKey = (key: string): boolean =>
-  /(?:^|_)(?:path|pathname|page_path)$/i.test(key);
+  /(?:^|[_$])(?:path|pathname|page_path)$/i.test(key);
 
 const sanitizeAnalyticsProperties = (
   properties: Record<string, unknown>
