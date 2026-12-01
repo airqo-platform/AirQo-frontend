@@ -10,8 +10,26 @@ type SanitizedErrorLog = {
 const sanitizeSensitiveText = (value: string): string =>
   value
     .replace(
-      /(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Bearer|JWT)\s+[^\s,;]+|[^\s,;]+)/gi,
-      '$1[REDACTED]'
+      /(["']?)(\b(?:authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)\b)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:Bearer|JWT)\s+[^\s,;]+|[^\s,;]+)/gi,
+      (
+        _match,
+        keyQuote: string,
+        label: string,
+        separator: string,
+        sensitiveValue: string
+      ) => {
+        const quote = sensitiveValue[0];
+        const isQuotedValue =
+          (quote === '"' || quote === "'") &&
+          sensitiveValue[sensitiveValue.length - 1] === quote;
+
+        const redactedValue =
+          isQuotedValue && keyQuote
+            ? `${quote}[REDACTED]${quote}`
+            : '[REDACTED]';
+
+        return `${keyQuote}${label}${keyQuote}${separator}${redactedValue}`;
+      }
     )
     .replace(/\b(Bearer|JWT)\s+[^\s,;]+/gi, '$1 [REDACTED]');
 

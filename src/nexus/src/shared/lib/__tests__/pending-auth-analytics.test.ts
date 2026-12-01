@@ -7,6 +7,36 @@ import {
 describe('pending social-auth analytics', () => {
   beforeEach(() => sessionStorage.clear());
 
+  it('does not block sign-in when accessing sessionStorage throws', () => {
+    const sessionStorageDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      'sessionStorage'
+    );
+
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('Storage access denied', 'SecurityError');
+      },
+    });
+
+    try {
+      expect(() =>
+        storePendingAuthAnalytics('login', 'google', 1000)
+      ).not.toThrow();
+      expect(() => clearPendingAuthAnalytics()).not.toThrow();
+      expect(consumePendingAuthAnalytics(1000)).toBeNull();
+    } finally {
+      if (sessionStorageDescriptor) {
+        Object.defineProperty(
+          window,
+          'sessionStorage',
+          sessionStorageDescriptor
+        );
+      }
+    }
+  });
+
   it('records only a coarse provider and mode until a successful session is observed', () => {
     storePendingAuthAnalytics('login', 'google', 1000);
 

@@ -146,6 +146,23 @@ describe('sanitizeErrorForLogging', () => {
         sanitizeErrorForLogging('password: "private" JWT abc.def.ghi').message
       ).toBe('password: [REDACTED] JWT [REDACTED]');
     });
+
+    it('redacts values for quoted JSON keys across all supported labels', () => {
+      const result = sanitizeErrorForLogging(
+        JSON.stringify({
+          authorization: 'Bearer auth-secret',
+          access_token: 'access-secret',
+          refresh_token: 'refresh-secret',
+          id_token: 'id-secret',
+          password: 'password-secret',
+          secret: 'secret-value',
+        })
+      );
+
+      expect(result.message).toBe(
+        '{"authorization":"[REDACTED]","access_token":"[REDACTED]","refresh_token":"[REDACTED]","id_token":"[REDACTED]","password":"[REDACTED]","secret":"[REDACTED]"}'
+      );
+    });
   });
 
   describe('response.statusText', () => {

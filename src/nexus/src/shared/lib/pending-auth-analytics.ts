@@ -19,9 +19,11 @@ export const storePendingAuthAnalytics = (
   provider: SupportedSocialAuthProvider,
   now = Date.now()
 ): void => {
-  if (typeof sessionStorage === 'undefined' || !isProvider(provider)) return;
+  if (!isProvider(provider)) return;
 
   try {
+    if (typeof sessionStorage === 'undefined') return;
+
     sessionStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ mode, provider, createdAt: now })
@@ -32,9 +34,9 @@ export const storePendingAuthAnalytics = (
 };
 
 export const clearPendingAuthAnalytics = (): void => {
-  if (typeof sessionStorage === 'undefined') return;
-
   try {
+    if (typeof sessionStorage === 'undefined') return;
+
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // Analytics state is best-effort and must not block sign-in.
@@ -44,9 +46,9 @@ export const clearPendingAuthAnalytics = (): void => {
 export const consumePendingAuthAnalytics = (
   now = Date.now()
 ): PendingAuthAnalytics | null => {
-  if (typeof sessionStorage === 'undefined') return null;
-
   try {
+    if (typeof sessionStorage === 'undefined') return null;
+
     const stored = sessionStorage.getItem(STORAGE_KEY);
     sessionStorage.removeItem(STORAGE_KEY);
     if (!stored) return null;

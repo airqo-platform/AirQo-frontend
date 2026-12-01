@@ -26,7 +26,10 @@ const SecurityTab: React.FC = () => {
 
   // Check if user is in an organization context (not AirQo default)
   const showLeaveOrganization = isInOrganizationContext(activeGroup);
-  const authMethods = user?.authMethods ?? session?.authMethods;
+  // SetPasswordPromptDialog refreshes NextAuth after saving. Prefer that
+  // session state over the user-details cache so Security does not offer a
+  // stale "Set a password" action while Redux revalidates.
+  const authMethods = session?.authMethods ?? user?.authMethods;
 
   const {
     register,
@@ -142,9 +145,7 @@ const SecurityTab: React.FC = () => {
                       showPasswordToggle
                       maxLength={PASSWORD_MAX}
                     />
-                    <PasswordRequirements
-                      password={newPasswordValue || ''}
-                    />
+                    <PasswordRequirements password={newPasswordValue || ''} />
                   </div>
 
                   <Input

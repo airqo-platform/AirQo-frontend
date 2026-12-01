@@ -17,8 +17,7 @@ import { PASSWORD_MAX } from '@/shared/lib/validation-limits';
 import type { AuthMethods } from '@/shared/types/api';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 
-export const OPEN_SET_PASSWORD_PROMPT_EVENT =
-  'airqo:set-password-prompt:open';
+export const OPEN_SET_PASSWORD_PROMPT_EVENT = 'airqo:set-password-prompt:open';
 
 const DISMISS_STORAGE_KEY_PREFIX = 'airqo:set-password-dismissed:';
 const SET_PASSWORD_PROMPT_DELAY_MS = 5000;
@@ -88,6 +87,10 @@ const SetPasswordPromptDialog = () => {
   useEffect(() => {
     const handleOpenRequest = () => {
       if (status === 'authenticated' && authMethods?.password === false) {
+        if (openTimerRef.current !== null) {
+          window.clearTimeout(openTimerRef.current);
+          openTimerRef.current = null;
+        }
         setIsOpen(true);
       }
     };
@@ -190,11 +193,14 @@ const SetPasswordPromptDialog = () => {
         return 'fallback';
       } catch (updateError) {
         const safeError = sanitizeErrorForLogging(updateError);
-        console.warn('Failed to apply fallback auth methods after setting password', {
-          code: safeError.code,
-          name: safeError.name,
-          status: safeError.status,
-        });
+        console.warn(
+          'Failed to apply fallback auth methods after setting password',
+          {
+            code: safeError.code,
+            name: safeError.name,
+            status: safeError.status,
+          }
+        );
         return 'failed';
       }
     } finally {
