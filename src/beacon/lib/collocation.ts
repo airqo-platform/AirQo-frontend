@@ -567,7 +567,17 @@ export function shortNames(names: string[]): string[] {
 
 // ── Where the devices are registered ─────────────────────────────────────────
 
-export function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+type Point = { latitude: number; longitude: number }
+
+/** A device's registered site as a point, or null when the site has no coordinates. */
+function sitePoint(device: SessionDevice): Point | null {
+  const site = device.site
+  if (!site || site.latitude === null || site.longitude === null) return null
+  if (!Number.isFinite(site.latitude) || !Number.isFinite(site.longitude)) return null
+  return { latitude: site.latitude, longitude: site.longitude }
+}
+
+export function distanceKm(a: Point, b: Point): number {
   const rad = Math.PI / 180
   const dLat = (b.latitude - a.latitude) * rad
   const dLon = (b.longitude - a.longitude) * rad
@@ -586,12 +596,12 @@ export interface SiteCluster {
 /** Devices grouped by place: sites within `linkKm` of each other join one cluster, named by the city its
  * sites share, else the region they share, else the commonest city. */
 export function siteClusters(devices: SessionDevice[], linkKm = 50): SiteCluster[] {
-  const located = devices.filter((d) => d.site)
+  const located = devices.filter((d) => sitePoint(d))
   const parent = located.map((_, i) => i)
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
   for (let i = 0; i < located.length; i++) {
     for (let j = i + 1; j < located.length; j++) {
-      if (distanceKm(located[i].site!, located[j].site!) <= linkKm) parent[find(i)] = find(j)
+      if (distanceKm(sitePoint(located[i])!, sitePoint(located[j])!) <= linkKm) parent[find(i)] = find(j)
     }
   }
   const groups = new Map<number, SessionDevice[]>()
@@ -621,8 +631,12 @@ export function siteClusters(devices: SessionDevice[], linkKm = 50): SiteCluster
 
 /** The shortest and longest distance between two clusters' devices. */
 export function clusterGap(a: SiteCluster, b: SiteCluster, devices: SessionDevice[]): [number, number] {
-  const site = new Map(devices.filter((d) => d.site).map((d) => [d.device_id, d.site!]))
-  const gaps = a.deviceIds.flatMap((x) => b.deviceIds.map((y) => distanceKm(site.get(x)!, site.get(y)!)))
+  const point = new Map(devices.map((d) => [d.device_id, sitePoint(d)] as const))
+  const gaps = a.deviceIds.flatMap((x) => b.deviceIds.map((y) => {
+    const p = point.get(x)
+    const q = point.get(y)
+    return p && q ? distanceKm(p, q) : NaN
+  })).filter((km) => Number.isFinite(km))
   return [Math.min(...gaps), Math.max(...gaps)]
 }
 
@@ -631,10 +645,11 @@ export function neighbours(device: SessionDevice, devices: SessionDevice[]): {
   nearest: { km: number; name: string } | null
   farthest: { km: number; name: string; place: string | null } | null
 } {
-  if (!device.site) return { nearest: null, farthest: null }
+  const here = sitePoint(device)
+  if (!here) return { nearest: null, farthest: null }
   const others = devices
-    .filter((d) => d.device_id !== device.device_id && d.site)
-    .map((d) => ({ km: distanceKm(device.site!, d.site!), name: d.device_name || d.device_id, place: d.site!.city || d.site!.name }))
+    .filter((d) => d.device_id !== device.device_id && sitePoint(d))
+    .map((d) => ({ km: distanceKm(here, sitePoint(d)!), name: d.device_name || d.device_id, place: d.site!.city || d.site!.name }))
     .sort((a, b) => a.km - b.km)
   if (!others.length) return { nearest: null, farthest: null }
   return { nearest: others[0], farthest: others[others.length - 1] }

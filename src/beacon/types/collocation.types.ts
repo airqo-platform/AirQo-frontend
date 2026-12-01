@@ -181,14 +181,14 @@ export interface DeviceResult {
   findings: DiagnosisResult[]
 }
 
-/** Where a device is registered: its deployed site, or its active site link. */
+/** Where a device is registered: its deployed site, or its active site link. A site can lack coordinates. */
 export interface DeviceSite {
   site_id: string | null
   name: string | null
   city: string | null
   region?: string | null
-  latitude: number
-  longitude: number
+  latitude: number | null
+  longitude: number | null
 }
 
 export interface SessionDevice {
