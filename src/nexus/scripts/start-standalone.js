@@ -1,8 +1,8 @@
 const { spawn } = require('node:child_process');
 const { cpSync, existsSync, mkdirSync } = require('node:fs');
-const { isIP } = require('node:net');
 const path = require('node:path');
 const { loadEnvConfig } = require('@next/env');
+const { selectStandaloneHostname } = require('./standalone-hostname');
 
 const projectRoot = process.cwd();
 const standaloneRoot = path.join(projectRoot, '.next', 'standalone');
@@ -41,29 +41,34 @@ process.env.NODE_ENV = 'production';
 loadEnvConfig(projectRoot);
 
 const configuredHostname = process.env.HOSTNAME?.trim();
-const hostname =
-  configuredHostname &&
-  (configuredHostname === 'localhost' || isIP(configuredHostname) !== 0)
-    ? configuredHostname
-    : '0.0.0.0';
 
-const server = spawn(process.execPath, [serverPath], {
-  cwd: projectRoot,
-  // Keep explicit loopback/IP bindings, but preserve Next.js's network-
-  // accessible default when HOSTNAME is unset or contains a machine name.
-  env: { ...process.env, HOSTNAME: hostname },
-  stdio: 'inherit',
-});
+selectStandaloneHostname(configuredHostname)
+  .then(hostname => {
+    const server = spawn(process.execPath, [serverPath], {
+      cwd: projectRoot,
+      // Keep explicit IPs and loopback aliases scoped. Use IPv6 wildcard
+      // binding when supported, with IPv4 as the compatibility fallback.
+      env: { ...process.env, HOSTNAME: hostname },
+      stdio: 'inherit',
+    });
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => server.kill(signal));
-}
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.on(signal, () => server.kill(signal));
+    }
 
-server.on('error', error => {
-  console.error('Unable to start the Next.js standalone server:', error);
-  process.exitCode = 1;
-});
+    server.on('error', error => {
+      console.error('Unable to start the Next.js standalone server:', error);
+      process.exitCode = 1;
+    });
 
-server.on('exit', (code, signal) => {
-  process.exitCode = code ?? (signal ? 1 : 0);
-});
+    server.on('exit', (code, signal) => {
+      process.exitCode = code ?? (signal ? 1 : 0);
+    });
+  })
+  .catch(error => {
+    console.error(
+      'Unable to determine the standalone server bind host:',
+      error
+    );
+    process.exitCode = 1;
+  });
