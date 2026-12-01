@@ -103,6 +103,8 @@ export function FleetHealthView({ group, canManage, title, description, basePath
     () => summary?.devices_by_impact ?? (issues ? devicesByImpact(issues) : null),
     [summary?.devices_by_impact, issues],
   );
+  // ...unless the findings list was cut off, when they are only a lower bound
+  const impactCountsPartial = !summary?.devices_by_impact && Boolean(issuesQuery.data?.truncated);
   const setDate = (date: string) => {
     setOpenGroup(null);
     router.replace(date ? `${basePath}?date=${date}` : basePath, { scroll: false });
@@ -215,6 +217,7 @@ export function FleetHealthView({ group, canManage, title, description, basePath
           <DataMeaningCard
             withIssues={summary.devices_with_issues}
             impactCounts={impactCounts}
+            partial={impactCountsPartial}
             impactHref={(impact) => issuesHref({ impact })}
           />
 
@@ -444,6 +447,8 @@ interface DataMeaningCardProps {
   withIssues: number;
   /** Null while the day's findings load on an API version that doesn't count devices by impact. */
   impactCounts: Partial<Record<IssueImpact, number>> | null;
+  /** The counts come from a findings list that was cut off: a count is a minimum, and a 0 proves nothing. */
+  partial?: boolean;
   impactHref: (impact: IssueImpact) => string;
 }
 
@@ -452,49 +457,59 @@ interface DataMeaningCardProps {
  * connection findings mainly mean missing hours. Partners read this to know what they can rely on.
  * Nothing to say on a day without findings, or while an older API's findings are still loading.
  */
-function DataMeaningCard({ withIssues, impactCounts, impactHref }: DataMeaningCardProps) {
+function DataMeaningCard({ withIssues, impactCounts, partial = false, impactHref }: DataMeaningCardProps) {
   if (!impactCounts || withIssues === 0) return null;
   const accuracy = impactCounts.accuracy ?? 0;
   const gaps = impactCounts.gaps ?? 0;
   const other = impactCounts.other ?? 0;
+  // A partial list can't show that a kind of finding is absent, so only what it did find is stated
+  if (partial && accuracy === 0 && gaps === 0 && other === 0) return null;
+  const atLeast = partial ? "At least " : "";
   return (
     <Card data-tour="fleet-data" className="p-5 space-y-3">
       <h2 className="text-base font-semibold text-foreground">What this means for your data</h2>
       <ul className="grid gap-4 md:grid-cols-2">
-        <DataMeaningRow
-          icon={AqActivity}
-          className={accuracy > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}
-          href={accuracy > 0 ? impactHref("accuracy") : undefined}
-          linkLabel="See which"
-        >
-          {accuracy > 0 ? (
-            <>
-              <strong className="font-semibold">{plural(accuracy, "device")}</strong> {has(accuracy)} sensor findings
-              that can affect accuracy. {accuracy === 1 ? "Its" : "Their"} readings are worth a second look until a
-              check clears them.
-            </>
-          ) : (
-            <>No finding affects reading accuracy: the readings that arrived can be used as usual.</>
-          )}
-        </DataMeaningRow>
-        <DataMeaningRow
-          icon={AqClock}
-          className="text-sky-600 dark:text-sky-400"
-          href={gaps > 0 ? impactHref("gaps") : undefined}
-          linkLabel="See which"
-        >
-          {gaps > 0 ? (
-            <>
-              <strong className="font-semibold">{plural(gaps, "device")}</strong> {has(gaps)} power or connection
-              findings. These mainly cause gaps, so expect some missing hours.
-            </>
-          ) : (
-            <>No power or connection findings: no gaps expected from them.</>
-          )}
-        </DataMeaningRow>
+        {(accuracy > 0 || !partial) && (
+          <DataMeaningRow
+            icon={AqActivity}
+            className={accuracy > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}
+            href={accuracy > 0 ? impactHref("accuracy") : undefined}
+            linkLabel="See which"
+          >
+            {accuracy > 0 ? (
+              <>
+                {atLeast}
+                <strong className="font-semibold">{plural(accuracy, "device")}</strong> {has(accuracy)} sensor
+                findings that can affect accuracy. {accuracy === 1 ? "Its" : "Their"} readings are worth a second
+                look until a check clears them.
+              </>
+            ) : (
+              <>No finding affects reading accuracy: the readings that arrived can be used as usual.</>
+            )}
+          </DataMeaningRow>
+        )}
+        {(gaps > 0 || !partial) && (
+          <DataMeaningRow
+            icon={AqClock}
+            className="text-sky-600 dark:text-sky-400"
+            href={gaps > 0 ? impactHref("gaps") : undefined}
+            linkLabel="See which"
+          >
+            {gaps > 0 ? (
+              <>
+                {atLeast}
+                <strong className="font-semibold">{plural(gaps, "device")}</strong> {has(gaps)} power or connection
+                findings. These mainly cause gaps, so expect some missing hours.
+              </>
+            ) : (
+              <>No power or connection findings: no gaps expected from them.</>
+            )}
+          </DataMeaningRow>
+        )}
       </ul>
       {other > 0 && (
         <p className="text-xs text-muted-foreground">
+          {atLeast}
           {plural(other, "device")} also {has(other)} other maintenance findings.
         </p>
       )}

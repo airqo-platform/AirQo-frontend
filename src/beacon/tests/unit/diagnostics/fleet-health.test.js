@@ -8,6 +8,7 @@ import {
   filterDevices,
   groupFleetIssues,
   issueAgeBuckets,
+  issueAction,
   issueImpact,
   longestStreak,
   matchingIssues,
@@ -72,11 +73,19 @@ test("groupFleetIssues counts issues, devices, new devices and types per subsyst
   assert.equal(battery.deviceCount, 2)
   assert.equal(battery.newDeviceCount, 1)
   assert.deepEqual(battery.severityCounts, { CRITICAL: 1, HIGH: 2, MEDIUM: 0, LOW: 0 })
+  // No `action` on these issues (older API versions): the next steps come from the same wording as the API
+  const outageStep =
+    "Clean the solar panel and make sure nothing shades it, then check the charger, so the battery lasts the night."
   assert.deepEqual(battery.types, [
-    { title: "Outages after low battery voltage", deviceCount: 2, newDeviceCount: 0, action: null },
-    { title: "Battery discharging fast", deviceCount: 1, newDeviceCount: 1, action: null },
+    { title: "Outages after low battery voltage", deviceCount: 2, newDeviceCount: 0, action: outageStep },
+    {
+      title: "Battery discharging fast",
+      deviceCount: 1,
+      newDeviceCount: 1,
+      action: "Test the battery's capacity and plan a replacement if it drains faster than a healthy pack.",
+    },
   ])
-  assert.equal(battery.action, null)
+  assert.equal(battery.action, outageStep)
   assert.deepEqual(battery.impacts, ["gaps"])
 })
 
@@ -85,7 +94,7 @@ test("groupFleetIssues carries each finding type's next step and the group's mos
     issue({ device_id: "a", subsystem: "battery", title: "Low charge", action: "Check the charging." }),
     issue({ device_id: "b", subsystem: "battery", title: "Low charge", action: "Check the charging." }),
     issue({ device_id: "c", subsystem: "battery", title: "Fast discharge", action: "Test the battery." }),
-    // Older API versions send no action: the type has none, the group keeps the others'
+    // Older API versions send no action: it is worked out from the check and part
     issue({ device_id: "d", subsystem: "battery", title: "Stuck voltage", check_type: "METRIC_STUCK" }),
   ])
   const [battery] = groups
@@ -94,7 +103,7 @@ test("groupFleetIssues carries each finding type's next step and the group's mos
     [
       ["Low charge", "Check the charging."],
       ["Fast discharge", "Test the battery."],
-      ["Stuck voltage", null],
+      ["Stuck voltage", "Restart the device; if the reading stays flat, check the battery's connection."],
     ]
   )
   assert.equal(battery.action, "Check the charging.")
@@ -113,6 +122,21 @@ test("issueImpact uses the API's impact and otherwise the same rule as the API",
   assert.equal(issueImpact({ check_type: "METRIC_STUCK", subsystem: "battery" }), "other")
   assert.equal(issueImpact({ check_type: "SENSOR_ERROR_MARGIN", subsystem: "probe" }), "accuracy")
   assert.equal(issueImpact({ check_type: "METRIC_ABOVE_MAX", subsystem: "cooling" }), "other")
+})
+
+test("issueAction uses the API's action and otherwise the same wording as the API", () => {
+  assert.equal(issueAction({ check_type: "METRIC_BELOW_MIN", subsystem: "battery", action: "From the API." }), "From the API.")
+  assert.match(issueAction({ check_type: "metric_below_min", subsystem: " Battery " }), /^Check the charging/)
+  assert.match(issueAction({ check_type: "METRIC_BELOW_MIN", subsystem: "connectivity" }), /antenna/)
+  assert.match(issueAction({ check_type: "METRIC_STUCK", subsystem: "cooling_unit" }), /the cooling unit's connection/)
+  assert.equal(
+    issueAction({ check_type: "DEGRADING_TREND", subsystem: "sensor" }),
+    "Getting worse over the last few days: plan a check of the sensor on the next visit."
+  )
+  assert.equal(
+    issueAction({ check_type: "SOMETHING_NEW", subsystem: "unknown", component_name: "gps_module" }),
+    "Look at the gps module on the next visit and compare with the device's recent days."
+  )
 })
 
 test("devicesByImpact counts each device once per impact", () => {

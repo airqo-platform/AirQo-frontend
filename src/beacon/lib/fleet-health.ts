@@ -62,6 +62,54 @@ export function devicesByImpact(
   return { accuracy: devices.accuracy.size, gaps: devices.gaps.size, other: devices.other.size }
 }
 
+// beacon-api `guidance.py`: the step that usually clears an issue, by component type and check.
+const ISSUE_ACTIONS: Record<string, string> = {
+  "battery|METRIC_BELOW_MIN": "Check the charging (solar panel, charger and wiring), then the battery; replace the pack if it can't last the night.",
+  "battery|METRIC_ABOVE_MAX": "Check the charge controller; the battery is being charged above its safe level.",
+  "battery|METRIC_RATE_EXCEEDED": "Test the battery's capacity and plan a replacement if it drains faster than a healthy pack.",
+  "battery|LOW_CHARGE_OUTAGE": "Clean the solar panel and make sure nothing shades it, then check the charger, so the battery lasts the night.",
+  "connectivity|METRIC_BELOW_MIN": "Move or reorient the antenna, or check the network operator's coverage at the site.",
+  "connectivity|DATA_GAPS": "Check the SIM's data balance and the signal at the site; restart the device if it stays offline.",
+  "sensor|SENSOR_DISAGREEMENT": "Clean both sensor inlets, then compare them with a reference; recalibrate or swap the one that drifts.",
+  "sensor|SENSOR_ERROR_MARGIN": "Clean both sensor inlets, then compare them with a reference; recalibrate or swap the one that drifts.",
+  "sensor|METRIC_STUCK": "Restart the device; if the reading stays flat, reseat or replace the sensor.",
+  "sensor|METRIC_MISSING": "Check the sensor's cable and connector; the device is reporting without this reading.",
+  "sensor|METRIC_ABOVE_MAX": "Check the sensor inlet for dust or insects, and compare with a nearby device.",
+  "sensor|METRIC_BELOW_MIN": "Check that the sensor is powered and its inlet is clear, and compare with a nearby device.",
+  "sensor|METRIC_RATE_EXCEEDED": "Look for a loose connection or a source right next to the device, and compare with a nearby device.",
+}
+// Any component type, by check.
+const CHECK_ACTIONS: Record<string, string> = {
+  DEGRADING_TREND: "Getting worse over the last few days: plan a check of the {part} on the next visit.",
+  DATA_GAPS: "Check power and the network at the site; the device was offline for part of the day.",
+  LOW_CHARGE_OUTAGE: "Check the charging so the battery lasts the night.",
+  METRIC_MISSING: "Check the {part}'s connection; the device is reporting without this reading.",
+  METRIC_STUCK: "Restart the device; if the reading stays flat, check the {part}'s connection.",
+  SENSOR_DISAGREEMENT: "Compare the paired readings with a reference; recalibrate or swap the one that drifts.",
+  SENSOR_ERROR_MARGIN: "Compare the paired readings with a reference; recalibrate or swap the one that drifts.",
+}
+const ACTION_PARTS: Record<string, string> = { battery: "battery", sensor: "sensor", connectivity: "connection" }
+
+/**
+ * The maintenance step that usually clears an issue. The API sends it as `action`; this is the same
+ * wording (beacon-api `guidance.issue_action`) for responses from API versions without it.
+ */
+export function issueAction(
+  issue: Pick<FleetIssue, "check_type" | "subsystem" | "component_name"> & { action?: string | null }
+): string {
+  if (issue.action) return issue.action
+  const check = (issue.check_type || "").trim().toUpperCase()
+  const kind = issue.subsystem?.trim().toLowerCase() || ""
+  const part =
+    ACTION_PARTS[kind] ??
+    (kind && kind !== "unknown" ? kind : issue.component_name || "component").replace(/_/g, " ")
+  return (
+    ISSUE_ACTIONS[`${kind}|${check}`] ??
+    CHECK_ACTIONS[check]?.replace("{part}", part) ??
+    `Look at the ${part} on the next visit and compare with the device's recent days.`
+  )
+}
+
 export type SeverityCounts = Record<IssueSeverity, number>
 
 export const emptySeverityCounts = (): SeverityCounts => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 })
@@ -221,7 +269,7 @@ export function groupFleetIssues(issues: FleetIssue[], worstDevices: FleetDevice
       const entry = types.get(issue.title) ?? { devices: new Set<string>(), newDevices: new Set<string>(), action: null }
       entry.devices.add(issue.device_id)
       if (issue.is_new) entry.newDevices.add(issue.device_id)
-      entry.action ??= issue.action || null
+      entry.action ??= issueAction(issue)
       types.set(issue.title, entry)
     }
     const sortedTypes = [...types.entries()]

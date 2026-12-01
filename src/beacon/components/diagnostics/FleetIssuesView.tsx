@@ -34,6 +34,7 @@ import {
   countLikelyCauses,
   countSeverities,
   filterDevices,
+  issueAction,
   issueImpact,
   longestStreak as streakOf,
   matchingIssues,
@@ -330,7 +331,11 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
             {shown.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  {devices.length === 0
+                  {!diagnosisDate
+                    ? "No day has been diagnosed yet."
+                    : !summary?.devices_diagnosed
+                    ? "No device was diagnosed on this day."
+                    : devices.length === 0
                     ? scoped || impact
                       ? "No device has findings of this kind on this day."
                       : "Every device passed its checks on this day."
@@ -390,11 +395,9 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                                     {issue.description && (
                                       <span className="block text-xs text-muted-foreground">{issue.description}</span>
                                     )}
-                                    {issue.action && (
-                                      <span className="mt-0.5 block text-xs text-foreground">
-                                        <span className="font-medium text-primary">Next step:</span> {issue.action}
-                                      </span>
-                                    )}
+                                    <span className="mt-0.5 block text-xs text-foreground">
+                                      <span className="font-medium text-primary">Next step:</span> {issueAction(issue)}
+                                    </span>
                                   </span>
                                 </li>
                               ))}

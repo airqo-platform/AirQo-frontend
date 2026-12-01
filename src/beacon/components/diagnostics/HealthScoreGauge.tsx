@@ -93,7 +93,7 @@ export const getLifecycleConfig = (state: LifecycleState) => {
         textColor: "text-teal-600",
         bgLight: "bg-teal-50/60",
         icon: Sparkles,
-        description: "Recently serviced. Watching its readings settle back to normal.",
+        description: "Readings are improving after a low score. Watching them settle back to normal.",
       };
     case "NO_DATA":
       return {
