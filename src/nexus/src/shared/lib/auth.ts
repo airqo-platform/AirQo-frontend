@@ -8,6 +8,7 @@ import {
 } from './oauth-session';
 import { normalizeAuthMethods } from '@/shared/lib/auth-methods';
 import { getLoginFailureCode } from '@/shared/lib/login-failure-code';
+import { resolveAuthCookieDomain } from '@/shared/lib/auth-cookie-domain';
 
 const isProduction = process.env.NODE_ENV === 'production';
 const configuredCookieDomain =
@@ -20,50 +21,53 @@ if (isProduction && !process.env.NEXTAUTH_URL && !process.env.AUTH_TRUST_HOST) {
   );
 }
 
+let cachedCookieDomainFor: string | undefined;
+let cachedCookieDomain: string | undefined;
 const getCookieDomain = () => {
-  if (!configuredCookieDomain) {
-    return undefined;
-  }
-
   const referenceUrl =
     process.env.NEXTAUTH_URL || process.env.NEXTAUTH_URL_INTERNAL;
-  if (!referenceUrl) {
-    return configuredCookieDomain;
+  const cacheKey = referenceUrl ?? '';
+
+  if (cachedCookieDomainFor === cacheKey) {
+    return cachedCookieDomain;
   }
 
-  try {
-    const host = new URL(referenceUrl).hostname.toLowerCase();
-    const normalizedDomain = configuredCookieDomain
-      .replace(/^\./, '')
-      .toLowerCase();
-    const hostMatches =
-      host === normalizedDomain || host.endsWith(`.${normalizedDomain}`);
+  cachedCookieDomainFor = cacheKey;
+  cachedCookieDomain = resolveAuthCookieDomain(
+    configuredCookieDomain,
+    referenceUrl,
+    warning => {
+      if (warning.kind === 'host-mismatch') {
+        console.warn(
+          '[NextAuth] NEXTAUTH_COOKIE_DOMAIN does not match NEXTAUTH_URL host; disabling cookie domain override.',
+          {
+            configuredCookieDomain: warning.configuredCookieDomain,
+            host: warning.host,
+          }
+        );
+        return;
+      }
 
-    if (hostMatches) {
-      return configuredCookieDomain;
+      console.warn(
+        '[NextAuth] Invalid NEXTAUTH_URL while validating cookie domain; disabling cookie domain override.',
+        {
+          configuredCookieDomain: warning.configuredCookieDomain,
+          referenceUrl: warning.referenceUrl,
+        }
+      );
     }
+  );
 
-    console.warn(
-      '[NextAuth] NEXTAUTH_COOKIE_DOMAIN does not match NEXTAUTH_URL host; disabling cookie domain override.',
-      { configuredCookieDomain, host }
-    );
-    return undefined;
-  } catch {
-    console.warn(
-      '[NextAuth] Invalid NEXTAUTH_URL while validating cookie domain; using configured cookie domain.',
-      { configuredCookieDomain, referenceUrl }
-    );
-    return configuredCookieDomain;
-  }
+  return cachedCookieDomain;
 };
-
-const cookieDomain = getCookieDomain();
 const cookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
   path: '/',
   secure: isProduction,
-  domain: cookieDomain,
+  get domain() {
+    return getCookieDomain();
+  },
 };
 
 const sessionCookieName = isProduction

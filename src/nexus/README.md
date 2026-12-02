@@ -60,6 +60,11 @@ Required variables:
 
 See `.env.example` for the full list.
 
+For single sign-on with Vertex on AirQo subdomains, both apps must use the
+same `NEXTAUTH_SECRET` and `NEXTAUTH_COOKIE_DOMAIN=.airqo.net`. Each app's
+`NEXTAUTH_URL` should point to its own public HTTPS origin. Keep the cookie
+domain unset on localhost and on preview hosts outside `airqo.net`.
+
 ## Scripts
 
 | Command              | Description                                                   |

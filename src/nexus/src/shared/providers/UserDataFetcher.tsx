@@ -18,11 +18,10 @@ import {
   selectUser,
   selectLoggingOut,
 } from '@/shared/store/selectors';
-import { useLogout } from '@/shared/hooks/useLogout';
+import { ErrorState } from '@/shared/components/ui/error-state';
 import type { User } from '@/shared/types/api';
 import { normalizeUser, normalizeGroups } from '@/shared/utils/userUtils';
 import { useGlobalLoading } from '@/shared/providers/global-loading-provider';
-import logger from '@/shared/lib/logger';
 import { AqiConfigProvider } from '@/shared/providers/aqi-config-provider';
 
 /**
@@ -35,9 +34,7 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch();
   const activeGroup = useSelector(selectActiveGroup);
   const user = useSelector(selectUser);
-  const logout = useLogout();
   const isLoggingOut = useSelector(selectLoggingOut);
-  const hasLoggedOutForNoGroupRef = useRef(false);
 
   // Memoize userId to prevent unnecessary re-calculations
   const userId = useMemo(() => {
@@ -53,7 +50,7 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
     persistedUserId !== userId;
 
   // Fetch user details only when userId is available and stable
-  const { data, error, isLoading } = useUserDetails(userId);
+  const { data, error, isLoading, mutate } = useUserDetails(userId);
   const fetchedUser = data?.users?.[0] as User | undefined;
   const fetchedGroups = useMemo(
     () => normalizeGroups(fetchedUser?.groups),
@@ -82,13 +79,12 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
 
     if (userId && (userId !== prevUserId || hasStalePersistedUser)) {
       dispatch(clearUser());
-      hasLoggedOutForNoGroupRef.current = false; // Reset for new user
     }
   }, [userId, hasStalePersistedUser, dispatch]);
 
   // Use refs to track previous values and prevent unnecessary dispatches
   const prevStatusRef = useRef(status);
-  const prevDataRef = useRef(data);
+  const prevDataRef = useRef<typeof data>();
   const prevErrorRef = useRef(error);
   const prevIsLoadingRef = useRef(isLoading);
 
@@ -153,20 +149,6 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
     }
   }, [data, dispatch, fetchedGroups, fetchedUser]);
 
-  // Check if user has no active group after data is loaded and logout if necessary
-  useEffect(() => {
-    if (
-      user &&
-      !activeGroup &&
-      !isLoading &&
-      !hasLoggedOutForNoGroupRef.current
-    ) {
-      logger.warn('User has no active group, logging out to prevent issues');
-      hasLoggedOutForNoGroupRef.current = true;
-      logout();
-    }
-  }, [activeGroup, user, logout, isLoading]);
-
   // Note: Preferences are managed entirely by SWR in individual components to prevent loops
   // The Redux preferences store is used for cross-component state sharing, not data fetching
 
@@ -182,18 +164,37 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
     return null;
   }
 
+  if (status === 'authenticated' && !activeGroup) {
+    return (
+      <main className="mx-auto w-full max-w-lg p-6">
+        <ErrorState
+          title={
+            error ? 'Could not load your account' : 'No workspace available'
+          }
+          description={
+            error
+              ? 'Try loading your account again.'
+              : 'You need access to a workspace to use this page.'
+          }
+          retryAction={{
+            label: 'Try again',
+            onClick: () => void mutate().catch(() => undefined),
+          }}
+        />
+      </main>
+    );
+  }
+
   const canLoadAqiConfig = Boolean(
     status === 'authenticated' &&
-      userId &&
-      data &&
-      !isLoading &&
-      !error &&
-      !activeGroupMissingFromFreshGroups
+    userId &&
+    data &&
+    !isLoading &&
+    !error &&
+    !activeGroupMissingFromFreshGroups
   );
 
   return (
-    <AqiConfigProvider enabled={canLoadAqiConfig}>
-      {children}
-    </AqiConfigProvider>
+    <AqiConfigProvider enabled={canLoadAqiConfig}>{children}</AqiConfigProvider>
   );
 }

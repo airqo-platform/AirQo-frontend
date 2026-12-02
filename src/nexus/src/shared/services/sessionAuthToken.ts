@@ -72,7 +72,7 @@ export const resolveSessionAccessToken =
 
     if (!pendingSessionAccessToken) {
       const requestVersion = cacheVersion;
-      const promise = getSession()
+      const promise = getSession({ broadcast: false })
         .then(session => {
           const accessToken = extractSessionAccessToken(session);
           setCachedSessionAccessToken(accessToken, requestVersion);

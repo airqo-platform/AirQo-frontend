@@ -1,13 +1,20 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import AuthLayout from '@/shared/layouts/AuthLayout';
 import SocialAuthSection from '@/shared/components/auth/SocialAuthSection';
 import SelectedEmailCard from '@/shared/components/auth/SelectedEmailCard';
 import { signIn } from 'next-auth/react';
 import { usePostHog } from 'posthog-js/react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, Input } from '@/shared/components/ui';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -24,6 +31,13 @@ import { setPendingRegistrationEmail } from '@/shared/lib/registration-handoff';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 import { clearPendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
 import { trackAuthEvent } from '@/shared/utils/enhancedAnalytics';
+import { useCheckEmail } from '@/shared/hooks/useAuth';
+import { Banner } from '@/shared/components/ui';
+import type { AuthMethods } from '@/shared/types/api';
+import {
+  SUPPORTED_SOCIAL_AUTH_PROVIDERS,
+  type SupportedSocialAuthProvider,
+} from '@/shared/lib/oauth-session';
 
 export default function LoginPage() {
   return (
@@ -37,8 +51,11 @@ function LoginPageContent() {
   const posthog = usePostHog();
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'email' | 'password'>('email');
+  const [authMethods, setAuthMethods] = useState<AuthMethods | undefined>();
   const stepContainerRef = useRef<HTMLDivElement>(null);
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const { trigger: checkEmail, isMutating: isCheckingEmail } = useCheckEmail();
   const callbackUrl =
     normalizeCallbackUrl(searchParams.get('callbackUrl')) || '/user/home';
 
@@ -60,28 +77,66 @@ function LoginPageContent() {
   });
 
   const emailValue = (watch('email') || '').trim();
+  const showPassword = authMethods?.password !== false;
+  const linkedOAuthProviders = useMemo(
+    () =>
+      SUPPORTED_SOCIAL_AUTH_PROVIDERS.filter(
+        provider => authMethods?.[provider] === true
+      ) as SupportedSocialAuthProvider[],
+    [authMethods]
+  );
 
   useEffect(() => {
     if (step === 'email') {
       setFocus('email');
-    } else {
+    } else if (showPassword) {
       setFocus('password');
+    } else {
+      stepContainerRef.current?.focus();
     }
-  }, [setFocus, step]);
+  }, [setFocus, showPassword, step]);
 
   const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const isEmailValid = await trigger('email');
-    if (!isEmailValid) {
+    if (!isEmailValid || isCheckingEmail) {
       return;
     }
 
-    setStep('password');
+    try {
+      const result = await checkEmail({ email: emailValue });
+
+      if (!result.exists) {
+        toast.info(
+          'Account not found',
+          'We could not find an account for this email. Redirecting you to registration.'
+        );
+        setPendingRegistrationEmail(emailValue);
+        router.push('/user/creation/individual/register');
+        return;
+      }
+
+      setAuthMethods(result.authMethods);
+      setStep('password');
+    } catch (error) {
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? (error as { status?: number }).status
+          : undefined;
+
+      toast.error(
+        status === 429 ? 'Please try again shortly' : 'Unable to continue',
+        status === 429
+          ? 'We are temporarily limiting sign-in checks. Please wait a moment and try again.'
+          : 'We could not check this email. Please try again.'
+      );
+    }
   };
 
   const handleGoBack = () => {
     resetField('password');
+    setAuthMethods(undefined);
     setStep('email');
   };
 
@@ -193,13 +248,18 @@ function LoginPageContent() {
             {...register('email')}
           />
 
-          <Button type="submit" fullWidth disabled={loading}>
-            Continue
+          <Button
+            type="submit"
+            fullWidth
+            loading={isCheckingEmail}
+            disabled={loading || isCheckingEmail}
+          >
+            {isCheckingEmail ? 'Checking...' : 'Continue'}
           </Button>
 
           <SocialAuthSection
             mode="login"
-            disabled={loading}
+            disabled={loading || isCheckingEmail}
             callbackUrl={callbackUrl}
           />
 
@@ -224,7 +284,7 @@ function LoginPageContent() {
         >
           <SelectedEmailCard email={emailValue} onChangeEmail={handleGoBack} />
 
-          <>
+          {showPassword ? (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <Input
                 label="Password"
@@ -255,12 +315,26 @@ function LoginPageContent() {
                 {loading ? 'Signing in...' : 'Login'}
               </Button>
             </form>
-            <SocialAuthSection
-              mode="login"
-              disabled={loading}
-              callbackUrl={callbackUrl}
+          ) : linkedOAuthProviders.length ? (
+            <>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                This account uses a connected provider. Choose one below to
+                continue.
+              </p>
+              <SocialAuthSection
+                mode="login"
+                disabled={loading}
+                callbackUrl={callbackUrl}
+                providers={linkedOAuthProviders}
+              />
+            </>
+          ) : (
+            <Banner
+              severity="error"
+              title="No sign-in method available"
+              message="Please contact AirQo support to recover access to this account."
             />
-          </>
+          )}
 
           <div className="w-full pt-0 text-center">
             <p className="text-sm">

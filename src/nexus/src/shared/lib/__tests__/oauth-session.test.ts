@@ -2,6 +2,7 @@ import {
   normalizeOAuthAccessToken,
   isSupportedSocialAuthProvider,
   buildSessionFromProfile,
+  fetchEnhancedUserProfile,
 } from '../oauth-session';
 
 const mockToken = String.fromCharCode(
@@ -247,5 +248,70 @@ describe('buildSessionFromProfile', () => {
     const session = buildSessionFromProfile(profile);
 
     expect(session.authMethods).toBeUndefined();
+  });
+});
+
+describe('fetchEnhancedUserProfile', () => {
+  const originalFetch = global.fetch;
+  let fetchMock: jest.Mock;
+
+  beforeEach(() => {
+    fetchMock = jest.fn();
+    global.fetch = fetchMock as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('authenticates the profile lookup with a JWT even when the profile has no token', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          _id: 'user-1',
+          email: 'person@example.com',
+          firstName: 'Test',
+          lastName: 'User',
+        },
+      }),
+    });
+
+    const profile = await fetchEnhancedUserProfile({
+      accessToken: mockToken,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v2/users/profile/enhanced',
+      expect.objectContaining({
+        cache: 'no-store',
+        credentials: 'include',
+        headers: expect.objectContaining({
+          Accept: 'application/json',
+          Authorization: `JWT ${mockToken}`,
+        }),
+      })
+    );
+    expect(profile?._id).toBe('user-1');
+    expect(profile?.accessToken).toBeUndefined();
+  });
+
+  it('rejects unsuccessful or incomplete backend profile responses', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { email: 'person@example.com' },
+      }),
+    });
+
+    await expect(fetchEnhancedUserProfile()).resolves.toBeNull();
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: false, data: { _id: 'user-1' } }),
+    });
+    await expect(fetchEnhancedUserProfile()).resolves.toBeNull();
   });
 });
