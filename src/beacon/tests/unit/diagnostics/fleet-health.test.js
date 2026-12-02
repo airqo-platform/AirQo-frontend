@@ -4,12 +4,17 @@ import "../test-env.mjs"
 
 import {
   checkTypeCounts,
+  devicesByImpact,
   filterDevices,
   groupFleetIssues,
   issueAgeBuckets,
+  issueAction,
+  issueImpact,
   longestStreak,
   matchingIssues,
+  scoresFromWorstDevices,
   shiftDiagnosisDate,
+  silentDeviceIds,
   sortDevices,
   subsystemLabel,
   subsystemNoun,
@@ -68,10 +73,75 @@ test("groupFleetIssues counts issues, devices, new devices and types per subsyst
   assert.equal(battery.deviceCount, 2)
   assert.equal(battery.newDeviceCount, 1)
   assert.deepEqual(battery.severityCounts, { CRITICAL: 1, HIGH: 2, MEDIUM: 0, LOW: 0 })
+  // No `action` on these issues (older API versions): the next steps come from the same wording as the API
+  const outageStep =
+    "Clean the solar panel and make sure nothing shades it, then check the charger, so the battery lasts the night."
   assert.deepEqual(battery.types, [
-    { title: "Outages after low battery voltage", deviceCount: 2, newDeviceCount: 0 },
-    { title: "Battery discharging fast", deviceCount: 1, newDeviceCount: 1 },
+    { title: "Outages after low battery voltage", deviceCount: 2, newDeviceCount: 0, action: outageStep },
+    {
+      title: "Battery discharging fast",
+      deviceCount: 1,
+      newDeviceCount: 1,
+      action: "Test the battery's capacity and plan a replacement if it drains faster than a healthy pack.",
+    },
   ])
+  assert.equal(battery.action, outageStep)
+  assert.deepEqual(battery.impacts, ["gaps"])
+})
+
+test("groupFleetIssues carries each finding type's next step and the group's most common one", () => {
+  const groups = groupFleetIssues([
+    issue({ device_id: "a", subsystem: "battery", title: "Low charge", action: "Check the charging." }),
+    issue({ device_id: "b", subsystem: "battery", title: "Low charge", action: "Check the charging." }),
+    issue({ device_id: "c", subsystem: "battery", title: "Fast discharge", action: "Test the battery." }),
+    // Older API versions send no action: it is worked out from the check and part
+    issue({ device_id: "d", subsystem: "battery", title: "Stuck voltage", check_type: "METRIC_STUCK" }),
+  ])
+  const [battery] = groups
+  assert.deepEqual(
+    battery.types.map((t) => [t.title, t.action]),
+    [
+      ["Low charge", "Check the charging."],
+      ["Fast discharge", "Test the battery."],
+      ["Stuck voltage", "Restart the device; if the reading stays flat, check the battery's connection."],
+    ]
+  )
+  assert.equal(battery.action, "Check the charging.")
+  // A stuck battery reading is neither about accuracy nor gaps
+  assert.deepEqual(battery.impacts, ["gaps", "other"])
+})
+
+test("issueImpact uses the API's impact and otherwise the same rule as the API", () => {
+  assert.equal(issueImpact({ check_type: "METRIC_BELOW_MIN", subsystem: "battery", impact: "other" }), "other")
+  assert.equal(issueImpact({ check_type: "SENSOR_DISAGREEMENT", subsystem: "sensor" }), "accuracy")
+  assert.equal(issueImpact({ check_type: "METRIC_STUCK", subsystem: "Sensor" }), "accuracy")
+  assert.equal(issueImpact({ check_type: "METRIC_MISSING", subsystem: "sensor" }), "gaps")
+  assert.equal(issueImpact({ check_type: "LOW_CHARGE_OUTAGE", subsystem: "battery" }), "gaps")
+  assert.equal(issueImpact({ check_type: "DATA_GAPS", subsystem: "connectivity" }), "gaps")
+  assert.equal(issueImpact({ check_type: "DEGRADING_TREND", subsystem: "battery" }), "gaps")
+  assert.equal(issueImpact({ check_type: "METRIC_STUCK", subsystem: "battery" }), "other")
+  assert.equal(issueImpact({ check_type: "SENSOR_ERROR_MARGIN", subsystem: "probe" }), "accuracy")
+  assert.equal(issueImpact({ check_type: "METRIC_ABOVE_MAX", subsystem: "cooling" }), "other")
+})
+
+test("issueAction uses the API's action and otherwise the same wording as the API", () => {
+  assert.equal(issueAction({ check_type: "METRIC_BELOW_MIN", subsystem: "battery", action: "From the API." }), "From the API.")
+  assert.match(issueAction({ check_type: "metric_below_min", subsystem: " Battery " }), /^Check the charging/)
+  assert.match(issueAction({ check_type: "METRIC_BELOW_MIN", subsystem: "connectivity" }), /antenna/)
+  assert.match(issueAction({ check_type: "METRIC_STUCK", subsystem: "cooling_unit" }), /the cooling unit's connection/)
+  assert.equal(
+    issueAction({ check_type: "DEGRADING_TREND", subsystem: "sensor" }),
+    "Getting worse over the last few days: plan a check of the sensor on the next visit."
+  )
+  assert.equal(
+    issueAction({ check_type: "SOMETHING_NEW", subsystem: "unknown", component_name: "gps_module" }),
+    "Look at the gps module on the next visit and compare with the device's recent days."
+  )
+})
+
+test("devicesByImpact counts each device once per impact", () => {
+  // d1: battery and connectivity gaps; d3, d4: sensor accuracy; d6: METRIC_MISSING on connectivity
+  assert.deepEqual(devicesByImpact(ISSUES), { accuracy: 2, gaps: 4, other: 0 })
 })
 
 test("groupFleetIssues puts the groups with most critical and high issues first", () => {
@@ -97,6 +167,15 @@ test("devices with a known health score are visited first, lowest score first", 
   const groups = groupFleetIssues(ISSUES, worst)
   const battery = groups.find((g) => g.subsystem === "battery")
   assert.deepEqual(battery.devices.map((d) => d.deviceId), ["d2", "d1"])
+})
+
+test("a device that sent nothing is still visited first but marked as silent", () => {
+  const worst = [
+    { device_id: "d6", overall_health_score: 0, lifecycle_state: "NO_DATA", top_cause_code: null },
+    { device_id: "d2", overall_health_score: 22.4, lifecycle_state: "LIKELY_FAILURE", top_cause_code: null },
+  ]
+  assert.equal(summariseDevices(ISSUES, scoresFromWorstDevices(worst))[0].deviceId, "d6")
+  assert.deepEqual([...silentDeviceIds(worst)], ["d6"])
 })
 
 test("a lowest-scoring device's likely cause counts for the group holding that component", () => {
@@ -151,8 +230,13 @@ test("checkTypeCounts counts each device once per check", () => {
 
 test("issueAgeBuckets sorts issues by how many days in a row they were found", () => {
   assert.deepEqual(
-    issueAgeBuckets(ISSUES).map((b) => b.count),
-    [2, 5, 1, 1]
+    issueAgeBuckets(ISSUES).map((b) => [b.label, b.count]),
+    [
+      ["Found today", 2],
+      ["2–3 days", 5],
+      ["4–6 days", 1],
+      ["A week or more", 1],
+    ]
   )
   // A new issue counts as new whatever its streak says
   assert.equal(issueAgeBuckets([{ is_new: true, streak_days: 5 }])[0].count, 1)

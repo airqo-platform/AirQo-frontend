@@ -371,3 +371,36 @@ describe('analytics client with NEXT_PUBLIC_POSTHOG_KEY set', () => {
     expect(localStorage.getItem('ph_phc_test_posthog')).toBeNull();
   });
 });
+
+describe('analytics client on a test server', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test');
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['staging-vertex.airqo.net', 'feat-x-vertex-preview-abc123-ew.a.run.app'])(
+    'loads and sends nothing on %s, even with the key set',
+    async hostname => {
+      vi.stubGlobal('location', new URL(`https://${hostname}/home`));
+      const analytics = await loadAnalytics();
+      expect(window.location.hostname).toBe(hostname);
+      expect(analytics.isAnalyticsEnabled()).toBe(false);
+
+      analytics.trackPageview('/home');
+      analytics.trackEvent('device_claimed', { method: 'qr' });
+      analytics.identifyUser({ id: 'user-1', privilege: 'user' });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(posthog.init).not.toHaveBeenCalled();
+      expect(posthog.capture).not.toHaveBeenCalled();
+      expect(posthog.identify).not.toHaveBeenCalled();
+    }
+  );
+});
