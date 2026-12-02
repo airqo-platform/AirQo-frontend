@@ -11,7 +11,9 @@ Beacon sends product analytics to PostHog so we can see which parts of Beacon pe
 
 Both are read when the server runs (`lib/public-env.ts`), so they go in the pods' environment: the Key Vault secret `sta-env-beacon-web` for staging and `prod-env-beacon-web` for production. A new value takes effect when the pods restart; no rebuild is needed.
 
-- **Same project as Nexus and Vertex, or separate?** Using one project lets you follow a person and an organisation across AirQo apps: PostHog's cookie is set on `.airqo.net`, so the same browser keeps one id across Beacon, Vertex and Nexus. Every event carries `app_name` (`beacon`) and `environment` (`development`, `staging`, `production`, from the hostname), so you can filter to one app or keep staging out of production charts.
+**Staging and PR previews send nothing.** They carry the same key as production, so `lib/analytics.ts` keeps PostHog off on any host containing `stage`, `staging` or `preview`, whatever the environment holds. To check analytics there, set `SEND_FROM_TEST_SERVERS` in that file to `true` on a branch, and back to `false` before it merges.
+
+- **Same project as Nexus and Vertex, or separate?** Using one project lets you follow a person and an organisation across AirQo apps: PostHog's cookie is set on `.airqo.net`, so the same browser keeps one id across Beacon, Vertex and Nexus. Every event carries `app_name` (`beacon`) and `environment` (`development`, `staging`, `production`, from the hostname), so you can filter to one app. Staging events only appear while `SEND_FROM_TEST_SERVERS` is on.
 - **Content Security Policy.** Beacon only sends a CSP header when `ENABLE_CSP=true`. If that's on and `CSP_HEADER` is unset, the default policy (`default-src 'self'`) blocks PostHog's scripts and requests, and nothing reaches PostHog without any visible error. Set `CSP_HEADER` to allow the PostHog hosts in `connect-src` and `script-src` (`https://us.i.posthog.com https://us-assets.i.posthog.com`, or your region's).
 
 ## What is and isn't collected
