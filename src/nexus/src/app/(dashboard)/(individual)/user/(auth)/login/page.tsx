@@ -54,6 +54,8 @@ function LoginPageContent() {
   const [step, setStep] = useState<'email' | 'password'>('email');
   const [authMethods, setAuthMethods] = useState<AuthMethods | undefined>();
   const stepContainerRef = useRef<HTMLDivElement>(null);
+  const isMountedRef = useRef(false);
+  const loginSubmissionIdRef = useRef(0);
   const searchParams = useSearchParams();
   const router = useRouter();
   const { trigger: checkEmail, isMutating: isCheckingEmail } = useCheckEmail();
@@ -87,6 +89,15 @@ function LoginPageContent() {
       ) as SupportedSocialAuthProvider[],
     [authMethods]
   );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    return () => {
+      isMountedRef.current = false;
+      loginSubmissionIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (step === 'email') {
@@ -169,6 +180,10 @@ function LoginPageContent() {
   };
 
   const onSubmit = async (data: LoginFormData) => {
+    const submissionId = ++loginSubmissionIdRef.current;
+    const isSubmissionActive = () =>
+      isMountedRef.current && loginSubmissionIdRef.current === submissionId;
+
     setLoading(true);
 
     try {
@@ -179,6 +194,7 @@ function LoginPageContent() {
         password: data.password,
         callbackUrl,
       });
+      if (!isSubmissionActive()) return;
 
       if (!res) {
         trackAuthEvent(posthog, 'login', {
@@ -226,7 +242,9 @@ function LoginPageContent() {
 
         toast.error(errorTitle, errorMessage);
       } else {
-        const session = await waitForNextAuthSession(() => true, null);
+        const session = await waitForNextAuthSession(isSubmissionActive, null);
+        if (!isSubmissionActive()) return;
+
         if (!session?.user) {
           trackAuthEvent(posthog, 'login', {
             result: 'failure',
@@ -252,6 +270,8 @@ function LoginPageContent() {
         redirectWithReload(normalizeCallbackUrl(res?.url) || callbackUrl);
       }
     } catch (error) {
+      if (!isSubmissionActive()) return;
+
       const safeError = sanitizeErrorForLogging(error);
       console.error('Unexpected login error:', {
         code: safeError.code,
@@ -263,7 +283,9 @@ function LoginPageContent() {
         'An unexpected error occurred. Please try again.'
       );
     } finally {
-      setLoading(false);
+      if (isSubmissionActive()) {
+        setLoading(false);
+      }
     }
   };
 
