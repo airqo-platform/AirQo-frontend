@@ -45,3 +45,5 @@ next-env.d.ts
 
 # opencode runtime
 .opencode/
+
+temps
