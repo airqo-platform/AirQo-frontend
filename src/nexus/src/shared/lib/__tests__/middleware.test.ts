@@ -2,7 +2,7 @@
 
 import { NextRequest } from 'next/server';
 import { encode } from 'next-auth/jwt';
-import middleware, { config } from '../../../../middleware';
+import middleware, { config } from '../../../middleware';
 
 const secret = 'isolated-test-session-secret';
 const sessionCookie = 'next-auth.session-token';
