@@ -6,6 +6,7 @@
 
 export const publicRoutes = [
   '/user/login',
+  '/oauth/callback',
   '/user/creation/individual/register',
   '/user/creation/individual/verify-email',
   '/user/creation/individual/interest',

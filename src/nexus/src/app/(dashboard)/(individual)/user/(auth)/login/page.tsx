@@ -34,6 +34,7 @@ import { trackAuthEvent } from '@/shared/utils/enhancedAnalytics';
 import { useCheckEmail } from '@/shared/hooks/useAuth';
 import { Banner } from '@/shared/components/ui';
 import type { AuthMethods } from '@/shared/types/api';
+import { waitForNextAuthSession } from '@/shared/lib/wait-for-next-auth-session';
 import {
   SUPPORTED_SOCIAL_AUTH_PROVIDERS,
   type SupportedSocialAuthProvider,
@@ -225,6 +226,19 @@ function LoginPageContent() {
 
         toast.error(errorTitle, errorMessage);
       } else {
+        const session = await waitForNextAuthSession(() => true, null);
+        if (!session?.user) {
+          trackAuthEvent(posthog, 'login', {
+            result: 'failure',
+            failure_category: 'session_unavailable',
+          });
+          toast.error(
+            'Sign-in temporarily unavailable',
+            'We could not confirm your session. Please try again.'
+          );
+          return;
+        }
+
         trackAuthEvent(posthog, 'login', { result: 'success' });
         toast.success('Welcome back!', 'You have successfully signed in.');
 

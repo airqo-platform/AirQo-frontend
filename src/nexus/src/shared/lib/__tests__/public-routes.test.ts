@@ -7,6 +7,7 @@ describe('isPublicAuthRoute', () => {
 
   it('allows authentication routes and invitation routes', () => {
     expect(isPublicAuthRoute('/user/login')).toBe(true);
+    expect(isPublicAuthRoute('/oauth/callback')).toBe(true);
     expect(isPublicAuthRoute('/org-invite/token')).toBe(true);
   });
 

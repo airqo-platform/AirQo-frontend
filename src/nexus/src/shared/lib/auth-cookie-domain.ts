@@ -8,6 +8,27 @@ export type CookieDomainWarning =
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+export const shouldUseSecureAuthCookies = (
+  isProduction: boolean,
+  authUrl: string | undefined
+): boolean => {
+  if (!authUrl) return isProduction;
+
+  try {
+    const parsedUrl = new URL(authUrl);
+    if (parsedUrl.protocol === 'https:') return true;
+
+    const host = parsedUrl.hostname.toLowerCase();
+    const isLocalHost = LOCAL_HOSTS.has(host) || host.endsWith('.localhost');
+
+    if (parsedUrl.protocol === 'http:' && isLocalHost) return false;
+
+    return isProduction;
+  } catch {
+    return isProduction;
+  }
+};
+
 /**
  * Resolve the NextAuth cookie domain from the configured app URL. This stays
  * pure so auth config can call it after the request route has resolved its URL.

@@ -55,6 +55,31 @@ describe('selectStandaloneHostname', () => {
     ).resolves.toBe('::');
   });
 
+  it.each([
+    ['http://localhost:3000', 'localhost'],
+    ['http://127.0.0.1:3000', '127.0.0.1'],
+    ['http://[::1]:3000', '::1'],
+  ])(
+    'keeps a local production server aligned with NEXTAUTH_URL %s',
+    async (authUrl, expectedHostname) => {
+      const canBindIpv6 = jest.fn(async () => true);
+
+      await expect(
+        selectStandaloneHostname(undefined, { authUrl, canBindIpv6 })
+      ).resolves.toBe(expectedHostname);
+      expect(canBindIpv6).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps the wildcard bind for deployed auth URLs', async () => {
+    await expect(
+      selectStandaloneHostname(undefined, {
+        authUrl: 'https://nexus.airqo.net',
+        canBindIpv6: async () => true,
+      })
+    ).resolves.toBe('::');
+  });
+
   it('falls back to IPv4 wildcard when IPv6 is unavailable', async () => {
     await expect(
       selectStandaloneHostname(undefined, { canBindIpv6: async () => false })

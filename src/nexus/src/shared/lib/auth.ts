@@ -8,9 +8,16 @@ import {
 } from './oauth-session';
 import { normalizeAuthMethods } from '@/shared/lib/auth-methods';
 import { getLoginFailureCode } from '@/shared/lib/login-failure-code';
-import { resolveAuthCookieDomain } from '@/shared/lib/auth-cookie-domain';
+import {
+  resolveAuthCookieDomain,
+  shouldUseSecureAuthCookies,
+} from '@/shared/lib/auth-cookie-domain';
 
 const isProduction = process.env.NODE_ENV === 'production';
+const useSecureCookies = shouldUseSecureAuthCookies(
+  isProduction,
+  process.env.NEXTAUTH_URL
+);
 const configuredCookieDomain =
   process.env.NEXTAUTH_COOKIE_DOMAIN?.trim() || undefined;
 
@@ -64,13 +71,13 @@ const cookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
   path: '/',
-  secure: isProduction,
+  secure: useSecureCookies,
   get domain() {
     return getCookieDomain();
   },
 };
 
-const sessionCookieName = isProduction
+const sessionCookieName = useSecureCookies
   ? '__Secure-next-auth.session-token'
   : 'next-auth.session-token';
 
@@ -114,7 +121,7 @@ const isTokenInvalid = (
 
 export const authOptions: AuthOptions = {
   secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
-  useSecureCookies: isProduction,
+  useSecureCookies,
   providers: [
     CredentialsProvider({
       name: 'credentials',

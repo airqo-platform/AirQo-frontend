@@ -1,4 +1,33 @@
-import { resolveAuthCookieDomain } from '../auth-cookie-domain';
+import {
+  resolveAuthCookieDomain,
+  shouldUseSecureAuthCookies,
+} from '../auth-cookie-domain';
+
+describe('shouldUseSecureAuthCookies', () => {
+  it('uses insecure cookies for an HTTP URL even when running a production build locally', () => {
+    expect(shouldUseSecureAuthCookies(true, 'http://[::1]:3000')).toBe(false);
+  });
+
+  it('uses secure cookies for HTTPS production URLs', () => {
+    expect(shouldUseSecureAuthCookies(true, 'https://nexus.airqo.net')).toBe(
+      true
+    );
+  });
+
+  it('keeps production cookies secure for non-local HTTP URLs', () => {
+    expect(shouldUseSecureAuthCookies(true, 'http://nexus.example.test')).toBe(
+      true
+    );
+  });
+
+  it('defaults to secure cookies for production when the URL is not configured', () => {
+    expect(shouldUseSecureAuthCookies(true, undefined)).toBe(true);
+  });
+
+  it('defaults to insecure cookies for development when the URL is not configured', () => {
+    expect(shouldUseSecureAuthCookies(false, undefined)).toBe(false);
+  });
+});
 
 describe('resolveAuthCookieDomain', () => {
   it('keeps the configured parent domain for a matching subdomain', () => {

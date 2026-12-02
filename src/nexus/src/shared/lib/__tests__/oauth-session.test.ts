@@ -3,6 +3,8 @@ import {
   isSupportedSocialAuthProvider,
   buildSessionFromProfile,
   fetchEnhancedUserProfile,
+  normalizeOAuthRedirectOrigin,
+  resolveOAuthHandoffRedirectUrl,
 } from '../oauth-session';
 import { buildBrowserApiUrl } from '../api-routing';
 
@@ -32,6 +34,34 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+describe('resolveOAuthHandoffRedirectUrl', () => {
+  it('routes social sign-in through the public callback and preserves the destination', () => {
+    const redirectUrl = resolveOAuthHandoffRedirectUrl('/user/map?view=map');
+
+    expect(redirectUrl).not.toBeNull();
+    const url = new URL(redirectUrl!);
+    expect(url.pathname).toBe('/oauth/callback');
+    expect(url.searchParams.get('callbackUrl')).toBe('/user/map?view=map');
+  });
+});
+
+describe('normalizeOAuthRedirectOrigin', () => {
+  it.each(['http://[::1]:3000', 'http://127.0.0.1:3000'])(
+    'uses localhost for local IPv4/IPv6 redirect origins: %s',
+    origin => {
+      expect(normalizeOAuthRedirectOrigin(origin)).toBe(
+        'http://localhost:3000'
+      );
+    }
+  );
+
+  it('preserves deployed HTTPS origins', () => {
+    expect(normalizeOAuthRedirectOrigin('https://nexus.airqo.net')).toBe(
+      'https://nexus.airqo.net'
+    );
+  });
 });
 
 describe('normalizeOAuthAccessToken', () => {
