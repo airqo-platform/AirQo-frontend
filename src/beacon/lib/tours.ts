@@ -112,13 +112,13 @@ const NETWORK_HEALTH_TOUR: PageTour = {
   steps: [
     {
       target: tourTarget("fleet-summary"),
-      title: "How your fleet is doing",
-      description: "How many devices were diagnosed, how many have issues, and what's new or resolved since the day before.",
+      title: "How your devices are doing",
+      description: "How many devices were diagnosed, how many have a suggested next step, and what was resolved or caught early since the day before.",
     },
     {
       target: tourTarget("fleet-queue"),
-      title: "What to fix",
-      description: "Issues grouped by the part of the device to fix, most critical first. Open a group to see which devices to visit first.",
+      title: "Recommended maintenance",
+      description: "Findings grouped by the part of the device to look at, most urgent first, each with a next step. Open a group to see the suggested visit order.",
     },
   ],
 }
@@ -214,13 +214,13 @@ const FLEET_HEALTH_TOUR: PageTour = {
   steps: [
     {
       target: tourTarget("fleet-queue"),
-      title: "The fix queue",
-      description: "What the nightly diagnosis found, grouped by the part of the device to fix, most critical first.",
+      title: "Recommended maintenance",
+      description: "What the nightly checks found, grouped by the part of the device to look at, most urgent first, each with a next step.",
     },
     {
       target: tourTarget("fleet-first-group"),
       title: "Open a group",
-      description: "It lists the devices to visit first. Inspect one to see its likely cause.",
+      description: "It lists the devices in the suggested visit order. Open one to see its likely cause.",
     },
   ],
 }

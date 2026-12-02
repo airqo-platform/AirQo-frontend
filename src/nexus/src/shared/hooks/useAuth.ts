@@ -4,7 +4,6 @@ import { useSWRConfig } from 'swr';
 import { authService } from '../services/authService';
 import { userService } from '../services/userService';
 import { usePostHog } from 'posthog-js/react';
-import { hashId } from '../utils/analytics';
 import { trackAuthEvent } from '../utils/enhancedAnalytics';
 import { swrRetryPolicy } from '../lib/retryPolicy';
 import type {
@@ -47,9 +46,8 @@ export const useLogin = () => {
     {
       onSuccess: data => {
         trackAuthEvent(posthog, 'login', {
+          result: 'success',
           has_token: Boolean(data?.token),
-          user_id: data?._id,
-          organization: data?.long_organization,
         });
       },
     }
@@ -67,18 +65,16 @@ export const useCheckEmail = () => {
 };
 
 // Register mutation
-// Register mutation
 export const useRegister = () => {
   const posthog = usePostHog();
   return useSWRMutation(
     'auth/register',
     async (key, { arg }: { arg: RegisterRequest }) => {
       const response = await authService.register(arg);
-      const userEmailHash = hashId(arg.email.trim().toLowerCase());
 
       trackAuthEvent(posthog, 'register', {
         category: arg.category,
-        user_email_hash: userEmailHash,
+        result: 'success',
       });
 
       return response;
@@ -86,7 +82,6 @@ export const useRegister = () => {
   );
 };
 
-// Forgot password mutation
 // Forgot password mutation
 export const useForgotPassword = () => {
   const posthog = usePostHog();
@@ -96,16 +91,15 @@ export const useForgotPassword = () => {
       return await authService.forgotPassword(arg);
     },
     {
-      onSuccess: data => {
+      onSuccess: () => {
         trackAuthEvent(posthog, 'password_reset_requested', {
-          message_hash: data?.message ? hashId(data.message) : undefined,
+          result: 'success',
         });
       },
     }
   );
 };
 
-// Reset password mutation
 // Reset password mutation
 export const useResetPassword = () => {
   const posthog = usePostHog();
@@ -115,9 +109,9 @@ export const useResetPassword = () => {
       return await authService.resetPassword(arg);
     },
     {
-      onSuccess: data => {
+      onSuccess: () => {
         trackAuthEvent(posthog, 'password_reset_completed', {
-          message_hash: data?.message ? hashId(data.message) : undefined,
+          result: 'success',
         });
       },
     }

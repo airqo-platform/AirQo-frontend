@@ -11,6 +11,8 @@ Vertex sends product analytics to PostHog so the team can see which parts of Ver
 
 Vertex reads both when the server runs, not when the image is built (`lib/public-env.ts`), and hands them to the browser in the page. In deployments they go in the app's env secret (`sta-env-vertex` for staging, `prod-env-vertex` for production) and take effect when the pods restart. A project API key is meant to be public, so it is safe in the page.
 
+**Staging and PR previews send nothing.** They carry the same key as production (PR previews read `sta-env-vertex` too), so `lib/analytics.ts` keeps PostHog off on any host containing `stage`, `staging` or `preview`, whatever the environment holds. To check analytics there, set `SEND_FROM_TEST_SERVERS` in that file to `true` on a branch, and back to `false` before it merges.
+
 Code lives in:
 
 - `lib/track.ts` — what the rest of Vertex imports: `trackEvent`, the sign-in helpers and `resetAnalytics`. It only forwards calls.
@@ -132,7 +134,7 @@ Add new events through `trackEvent()` from `@/lib/track`: past-tense `object_act
 - **Verifying a deploy:** Open PostHog → Activity (live events) and filter `app_name = vertex`.
   - Locally, set the key in `.env.local` and use `localhost`. Events are marked as internal/test users there (`internal_or_test_user_hostname`), so "Filter out internal and test users" hides them from insights.
   - Add `?__posthog_debug=true` to a URL to log PostHog activity in the console.
-- **Staging and production:** If both use the same project key, keep insights filtered by `environment`. Separate keys (one per secret) keep them apart entirely.
+- **Staging and production:** Staging and PR previews send nothing (see Setup), so only production and local `development` events reach the project. Insights can still be filtered by `environment`.
 - **CSP:** Vertex sends no Content-Security-Policy header today. If one is added, allow the ingestion host (`connect-src`) and PostHog's asset host (`script-src` for the lazily loaded replay and survey code: `us-assets.i.posthog.com`).
 - **Ad blockers** block the default PostHog hosts for some users. A reverse proxy (a Next.js rewrite to `/ingest`) avoids that if the numbers look low.
 

@@ -20,6 +20,14 @@ const partner = DEMO_GROUPS[1].grp_title
 const day = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
 const BEACON_READS = [
+  ["collocation/sessions", { group: partner }, "sessions"],
+  ["collocation/sessions/col-1", { group: partner }, "session"],
+  ["collocation/sessions/col-1/series", { group: partner, averaging: "24h" }, "series"],
+  ["collocation/sessions/col-1/diagnosis", { group: partner }, "devices"],
+  ["collocation/sessions/col-1/report", { group: partner }, "report"],
+  ["collocation/sessions/candidates", { group: partner }, "devices"],
+  ["collocation/reference-monitors", { group: partner }, "monitors"],
+  ["collocation/targets/defaults", { group: partner }, "targets"],
   ["devices/synced", { limit: "25", includeDiagnostics: "true" }, "devices"],
   ["devices/synced", { includePerformance: "true", limit: "5" }, "devices"],
   [`devices/${device._id}`, {}, "data"],

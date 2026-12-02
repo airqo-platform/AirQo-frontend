@@ -24,7 +24,7 @@ import {
   readingMatchesDataProvider,
 } from './utils/dataProviders';
 import { getEnvironmentAwareUrl } from '@/shared/utils/url';
-import { hashId, trackEvent } from '@/shared/utils/analytics';
+import { trackEvent } from '@/shared/utils/analytics';
 import {
   trackMapInteraction,
   trackFeatureUsage,
@@ -422,9 +422,7 @@ const MapPage: React.FC<MapPageProps> = ({
     locationData?: { latitude: number; longitude: number; name: string }
   ) => {
     try {
-      trackEvent('map_location_selected', {
-        location_id_hashed: hashId(locationId),
-      });
+      trackEvent('map_location_selected', { selection_count: 1 });
 
       setSelectedLocationId(locationId);
 

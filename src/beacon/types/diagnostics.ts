@@ -468,7 +468,17 @@ export interface DailyIssue {
   is_new: boolean;
   streak_days: number;
   streak_start_date: string; // YYYY-MM-DD
+  /** The maintenance step that usually clears the issue; missing from older API versions. */
+  action?: string | null;
+  /** What the issue can mean for the data; missing from older API versions. */
+  impact?: IssueImpact | null;
 }
+
+/**
+ * What an issue can mean for a device's data: `accuracy`, the measured values may be off;
+ * `gaps`, the main effect is missing hours; `other`, neither.
+ */
+export type IssueImpact = "accuracy" | "gaps" | "other";
 
 export interface FleetIssue extends DailyIssue {
   device_id: string;
@@ -582,6 +592,14 @@ export interface FleetDailySummary {
   max_severity_counts: Record<string, number>; // Includes "NONE" for devices without issues
   new_issue_count: number;
   resolved_issue_count: number;
+  /** Devices that reported and passed every check; missing from older API versions. */
+  devices_running_well?: number;
+  /** Devices with an issue first found on this day; missing from older API versions. */
+  devices_with_new_issues?: number;
+  /** Devices clear on this day that had issues on their previous diagnosed day; missing from older API versions. */
+  devices_recovered?: number;
+  /** Devices with at least one issue of each impact; a device can count under several. Missing from older API versions. */
+  devices_by_impact?: Partial<Record<IssueImpact, number>>;
   top_issues: FleetTopIssue[];
   worst_devices: FleetDeviceHealth[];
 }

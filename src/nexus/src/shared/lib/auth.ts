@@ -6,7 +6,8 @@ import {
   normalizeOAuthAccessToken,
   type BackendOAuthProfile,
 } from './oauth-session';
-import type { AuthMethods } from '@/shared/types/api';
+import { normalizeAuthMethods } from '@/shared/lib/auth-methods';
+import { getLoginFailureCode } from '@/shared/lib/login-failure-code';
 
 const isProduction = process.env.NODE_ENV === 'production';
 const configuredCookieDomain =
@@ -105,43 +106,6 @@ const isTokenInvalid = (
   }
 
   return isExpiredAt(expiresAt);
-};
-
-const AUTH_METHOD_KEYS = [
-  'password',
-  'google',
-  'github',
-  'linkedin',
-  'microsoft',
-  'twitter',
-  'facebook',
-  'apple',
-] as const;
-
-const normalizeAuthMethods = (value: unknown): AuthMethods | undefined => {
-  if (!value || typeof value !== 'object') {
-    return undefined;
-  }
-
-  const candidate = value as Partial<
-    Record<(typeof AUTH_METHOD_KEYS)[number], unknown>
-  >;
-  const hasKnownKey = AUTH_METHOD_KEYS.some(key => key in candidate);
-
-  if (!hasKnownKey) {
-    return undefined;
-  }
-
-  return {
-    password: Boolean(candidate.password),
-    google: Boolean(candidate.google),
-    github: Boolean(candidate.github),
-    linkedin: Boolean(candidate.linkedin),
-    microsoft: Boolean(candidate.microsoft),
-    twitter: Boolean(candidate.twitter),
-    facebook: Boolean(candidate.facebook),
-    apple: Boolean(candidate.apple),
-  };
 };
 
 export const authOptions: AuthOptions = {
@@ -247,20 +211,14 @@ export const authOptions: AuthOptions = {
             exp: 0,
           };
         } catch (error: unknown) {
-          // Enhanced error handling to include status and full response data
+          // Log only the status. Backend error payloads can contain private
+          // account details and must not be copied into server logs.
           const err = error as Record<string, unknown>;
-          const errorData = {
-            message: error instanceof Error ? error.message : 'Login failed',
-            status: typeof err?.status === 'number' ? err.status : 500,
-            data: err?.data ?? null,
-            success: false,
-          };
-
-          // Log the full error server-side for debugging
-          console.error('[NextAuth] Login failed:', JSON.stringify(errorData));
+          const status = typeof err?.status === 'number' ? err.status : 500;
+          console.error('[NextAuth] Login failed:', { status });
 
           // Throw a generic error — do not leak backend details to the client
-          throw new Error('CredentialsSignin');
+          throw new Error(getLoginFailureCode(status));
         }
       },
     }),

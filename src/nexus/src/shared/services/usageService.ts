@@ -99,8 +99,8 @@ export class UsageService {
    * data }`. The `AbortSignal` is forwarded verbatim so React Query /
    * caller cancellations propagate untouched (never swallowed or rewritten).
    *
-   * Paths are relative to the `ApiClient` base URL (which already ends in
-   * `/api/v2`) — no hard-coded version strings (AGENTS.md).
+   * Paths are relative to the `ApiClient` base URL; API versioning stays in
+   * the shared client configuration (AGENTS.md).
    */
   private async getUnwrapped<T>(
     path: string,

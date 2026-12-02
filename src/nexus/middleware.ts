@@ -7,10 +7,19 @@ const sessionCookieName = isProduction
   : 'next-auth.session-token';
 
 export default async function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  if (
+    pathname === '/' ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml'
+  ) {
+    return NextResponse.next();
+  }
+
   const token = await getToken({
     req,
     cookieName: sessionCookieName,
-    secret: process.env.NEXTAUTH_SECRET,
+    secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
   });
 
   // RSC flight requests (prefetches during navigation) must not be redirected —
@@ -37,6 +46,6 @@ export default async function middleware(req: NextRequest) {
 // both in sync when adding new public routes.
 export const config = {
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|user/login|user/creation|user/forgotPwd|user/delete/confirm|org-invite|request-organization|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|user/login|user/creation|user/forgotPwd|user/delete/confirm|org-invite|request-organization|.*\\.(?:svg|png|jpg|jpeg|webp|ico)$).*)',
   ],
 };

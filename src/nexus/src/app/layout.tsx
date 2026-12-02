@@ -1,7 +1,6 @@
 import './globals.css';
 import '@smastrom/react-rating/style.css';
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
 import Script from 'next/script';
 import NextTopLoader from 'nextjs-toploader';
 import { ReduxProvider } from '@/shared/providers/redux-provider';
@@ -17,12 +16,6 @@ import ErrorBoundary from '@/shared/components/ErrorBoundary';
 import AppNetworkGate from '@/shared/components/AppNetworkGate';
 import { AiAssistantProvider } from '@/modules/ai/context/ai-assistant-provider';
 
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-inter',
-});
-
 export const metadata: Metadata = baseMetadata;
 
 export default function RootLayout({
@@ -31,7 +24,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en">
       <head>
         <Script
           id="theme-script"
@@ -39,7 +32,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: getThemeScript() }}
         />
       </head>
-      <body className={`${inter.className} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <NextTopLoader
           color="rgb(var(--primary))"
           height={3}

@@ -16,6 +16,7 @@ import SettingsLayout from './SettingsLayout';
 import AccountDeletionCard from './AccountDeletionCard';
 import { LeaveOrganizationCard } from '@/modules/organization';
 import ConnectedAccounts from './ConnectedAccounts';
+import { OPEN_SET_PASSWORD_PROMPT_EVENT } from '@/shared/components/auth/SetPasswordPromptDialog';
 
 const SecurityTab: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -25,7 +26,10 @@ const SecurityTab: React.FC = () => {
 
   // Check if user is in an organization context (not AirQo default)
   const showLeaveOrganization = isInOrganizationContext(activeGroup);
-  const authMethods = user?.authMethods ?? session?.authMethods;
+  // SetPasswordPromptDialog refreshes NextAuth after saving. Prefer that
+  // session state over the user-details cache so Security does not offer a
+  // stale "Set a password" action while Redux revalidates.
+  const authMethods = session?.authMethods ?? user?.authMethods;
 
   const {
     register,
@@ -46,20 +50,12 @@ const SecurityTab: React.FC = () => {
   const newPasswordValue = watch('newPassword');
 
   const onSubmit = async (data: SecurityFormData) => {
-    if (!user?.id) {
-      toast.error('User not found');
-      return;
-    }
-
     setLoading(true);
 
     try {
       await updatePassword({
-        userId: user.id,
-        passwordData: {
-          password: data.newPassword,
-          old_password: data.currentPassword,
-        },
+        password: data.newPassword,
+        old_password: data.currentPassword,
       });
 
       toast.success('Password changed successfully');
@@ -76,66 +72,97 @@ const SecurityTab: React.FC = () => {
     <div className="flex flex-col gap-6">
       <SettingsLayout
         title="Security Settings"
-        description="Update your password and security preferences"
+        description="Manage your password and sign-in options"
       >
         <div className="space-y-8">
           {/* Password Section */}
           <div className="space-y-6">
-            {/* Security Info */}
-            <Banner
-              severity="warning"
-              title="Password Requirements"
-              message="Your password must meet all the requirements listed below."
-              showIcon={true}
-            />
-
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-              {/* Current Password */}
-              <Input
-                {...register('currentPassword')}
-                label="Current Password"
-                type="password"
-                placeholder="Enter your current password"
-                error={errors.currentPassword?.message}
-                required
-                showPasswordToggle
-                maxLength={PASSWORD_MAX}
+            {isUserLoading || sessionStatus === 'loading' ? (
+              <div
+                role="status"
+                aria-label="Loading password settings"
+                className="h-32 animate-pulse rounded-md bg-gray-100 motion-reduce:animate-none dark:bg-gray-800"
               />
-
-              {/* New Password */}
-              <div>
-                <Input
-                  {...register('newPassword')}
-                  label="New Password"
-                  type="password"
-                  placeholder="Enter your new password"
-                  error={errors.newPassword?.message}
-                  required
-                  showPasswordToggle
-                  maxLength={PASSWORD_MAX}
+            ) : authMethods?.password === false ? (
+              <div className="space-y-5">
+                <Banner
+                  severity="info"
+                  title="No password is set"
+                  message="You sign in with a connected provider. Add a password if you want email and password as another sign-in option."
+                  showIcon={true}
                 />
-                <PasswordRequirements password={newPasswordValue || ''} />
+                <div className="flex justify-end border-t border-gray-200 pt-6">
+                  <Button
+                    type="button"
+                    className="px-8 py-2"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new Event(OPEN_SET_PASSWORD_PROMPT_EVENT)
+                      )
+                    }
+                  >
+                    Set a password
+                  </Button>
+                </div>
               </div>
+            ) : (
+              <>
+                <Banner
+                  severity="warning"
+                  title="Password Requirements"
+                  message="Your password must meet all the requirements listed below."
+                  showIcon={true}
+                />
 
-              {/* Confirm Password */}
-              <Input
-                {...register('confirmPassword')}
-                label="Confirm New Password"
-                type="password"
-                placeholder="Confirm your new password"
-                error={errors.confirmPassword?.message}
-                required
-                showPasswordToggle
-                maxLength={PASSWORD_MAX}
-              />
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+                  <Input
+                    {...register('currentPassword')}
+                    label="Current Password"
+                    type="password"
+                    placeholder="Enter your current password"
+                    error={errors.currentPassword?.message}
+                    required
+                    showPasswordToggle
+                    maxLength={PASSWORD_MAX}
+                  />
 
-              {/* Submit Button */}
-              <div className="flex justify-end pt-6 border-t border-gray-200">
-                <Button type="submit" loading={loading} className="px-8 py-2">
-                  {loading ? 'Changing...' : 'Change Password'}
-                </Button>
-              </div>
-            </form>
+                  <div>
+                    <Input
+                      {...register('newPassword')}
+                      label="New Password"
+                      type="password"
+                      placeholder="Enter your new password"
+                      error={errors.newPassword?.message}
+                      required
+                      showPasswordToggle
+                      maxLength={PASSWORD_MAX}
+                    />
+                    <PasswordRequirements password={newPasswordValue || ''} />
+                  </div>
+
+                  <Input
+                    {...register('confirmPassword')}
+                    label="Confirm New Password"
+                    type="password"
+                    placeholder="Confirm your new password"
+                    error={errors.confirmPassword?.message}
+                    required
+                    showPasswordToggle
+                    maxLength={PASSWORD_MAX}
+                  />
+
+                  <div className="flex justify-end border-t border-gray-200 pt-6">
+                    <Button
+                      type="submit"
+                      loading={loading}
+                      className="px-8 py-2"
+                    >
+                      {loading ? 'Changing...' : 'Change Password'}
+                    </Button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       </SettingsLayout>

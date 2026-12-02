@@ -5,13 +5,13 @@ import type { ComponentType } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AqBatteryLow,
+  AqActivity,
+  AqBatteryCharging01,
   AqCalendar,
   AqChevronLeft,
   AqChevronRight,
   AqCpuChip01,
-  AqSignal01,
-  AqWifiOff,
+  AqWifi,
 } from "@airqo/icons-react";
 import { getLifecycleConfig } from "@/components/diagnostics/HealthScoreGauge";
 import { formatDiagnosisDate } from "@/components/diagnostics/DiagnosticBadges";
@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { shiftDiagnosisDate } from "@/lib/fleet-health";
 import { cn } from "@/lib/utils";
 import { SEVERITY_ORDER } from "@/types/diagnostics";
-import type { IssueSeverity, LifecycleState } from "@/types/diagnostics";
+import type { IssueImpact, IssueSeverity, LifecycleState } from "@/types/diagnostics";
 
 // The route and the diagnostics API use the device id; the name is only carried along for display.
 export const deviceDiagnosticsHref = (deviceId: string, deviceName?: string | null) =>
@@ -30,8 +30,8 @@ export const yesterdayUtc = () => new Date(Date.now() - 86_400_000).toISOString(
 /** Shown when the day had more issues than the page fetches, so counts and lists are incomplete. */
 export const TruncatedNotice: React.FC<{ count: number }> = ({ count }) => (
   <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-    <strong className="font-semibold">Showing the first {count.toLocaleString()} issues of this day.</strong> The day has
-    more, so counts and lists here are incomplete.
+    <strong className="font-semibold">Showing the first {count.toLocaleString()} findings of this day.</strong> The day
+    has more, so counts and lists here are incomplete.
   </p>
 );
 
@@ -70,40 +70,44 @@ export const BackButton: React.FC<{ href?: string; fallbackHref?: string; label?
   );
 };
 
+/**
+ * The API's severities, read as when to act on them: a finding is a next step for the maintenance
+ * team, not a verdict on the device or its data.
+ */
 export const SEVERITY_LABELS: Record<IssueSeverity, string> = {
-  CRITICAL: "Critical",
-  HIGH: "High",
-  MEDIUM: "Medium",
-  LOW: "Low",
+  CRITICAL: "Urgent",
+  HIGH: "Soon",
+  MEDIUM: "Planned",
+  LOW: "Monitor",
 };
 
 const SEVERITY_PILL_CLASSES: Record<IssueSeverity, string> = {
-  CRITICAL: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  HIGH: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
-  MEDIUM: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  CRITICAL: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
+  HIGH: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  MEDIUM: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
   LOW: "bg-muted text-muted-foreground",
 };
 
-// Darker for more severe, so the scale reads without telling hues apart.
+// Darker for more urgent, so the scale reads without telling hues apart.
 export const SEVERITY_BAR_CLASSES: Record<IssueSeverity | "NONE", string> = {
-  CRITICAL: "bg-red-700 dark:bg-red-500",
-  HIGH: "bg-orange-500",
-  MEDIUM: "bg-amber-400",
+  CRITICAL: "bg-orange-600",
+  HIGH: "bg-amber-400",
+  MEDIUM: "bg-sky-300 dark:bg-sky-500",
   LOW: "bg-slate-300 dark:bg-slate-500",
-  NONE: "bg-emerald-200 dark:bg-emerald-700",
+  NONE: "bg-emerald-400 dark:bg-emerald-600",
 };
 
 export const LIFECYCLE_BAR_CLASSES: Record<string, string> = {
   HEALTHY: "bg-emerald-500",
-  DEGRADING: "bg-amber-400",
-  SUSPICIOUS: "bg-orange-500",
-  LIKELY_FAILURE: "bg-red-700 dark:bg-red-500",
-  FAILED: "bg-red-950 dark:bg-red-800",
-  RECOVERING: "bg-blue-500",
+  DEGRADING: "bg-sky-400",
+  SUSPICIOUS: "bg-amber-400",
+  LIKELY_FAILURE: "bg-orange-500",
+  FAILED: "bg-rose-600",
+  RECOVERING: "bg-teal-400",
   NO_DATA: "bg-slate-300 dark:bg-slate-600",
 };
 
-/** "LIKELY_FAILURE" → "Likely failure". */
+/** "LIKELY_FAILURE" → "Needs a visit". */
 export const lifecycleLabel = (state: LifecycleState | string): string => {
   const label = getLifecycleConfig(state as LifecycleState).label.toLowerCase();
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -121,7 +125,7 @@ export const SeverityPill: React.FC<{ severity: IssueSeverity; className?: strin
   </span>
 );
 
-/** A health score as a pill, toned like the severity it amounts to. */
+/** A health score as a pill, toned like the priority it amounts to. */
 export const ScorePill: React.FC<{ score: number }> = ({ score }) => {
   const severity: IssueSeverity = score < 50 ? "CRITICAL" : score < 70 ? "HIGH" : score < 85 ? "MEDIUM" : "LOW";
   return (
@@ -130,8 +134,45 @@ export const ScorePill: React.FC<{ score: number }> = ({ score }) => {
         "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums",
         SEVERITY_PILL_CLASSES[severity]
       )}
+      title={`Health score ${score.toFixed(1)} of 100`}
     >
-      Score {score.toFixed(1)}
+      Health {Math.round(score)}/100
+    </span>
+  );
+};
+
+/** In place of a health score for a device that sent nothing that day. */
+export const NotReportingPill: React.FC = () => (
+  <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+    Not reporting
+  </span>
+);
+
+const IMPACT_CHIPS: Record<IssueImpact, { label: string; className: string } | null> = {
+  accuracy: {
+    label: "Can affect accuracy",
+    className: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30",
+  },
+  gaps: {
+    label: "Can cause gaps in data",
+    className: "bg-sky-50 text-sky-800 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-200 dark:ring-sky-500/30",
+  },
+  other: null,
+};
+
+/** What a group of findings can mean for the data; nothing for findings that don't touch it. */
+export const ImpactChip: React.FC<{ impact: IssueImpact; className?: string }> = ({ impact, className }) => {
+  const chip = IMPACT_CHIPS[impact];
+  if (!chip) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap",
+        chip.className,
+        className
+      )}
+    >
+      {chip.label}
     </span>
   );
 };
@@ -172,17 +213,32 @@ export const StackedBar: React.FC<{ segments: BarSegment[]; total: number; class
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** "A battery fault is the likely cause on all 10 of the day's lowest-scoring devices." */
-export const likelyCauseText = (count: number, lowestScoringTotal: number, noun: string): string =>
-  `A ${noun} fault is the likely cause on ${
-    count === lowestScoringTotal ? `all ${count}` : `${count} of the ${lowestScoringTotal}`
-  } of the day's lowest-scoring devices.`;
+// The part as the subject of a sentence; `subsystemNoun` gives the bare word.
+const CAUSE_SUBJECTS: Record<string, string> = { battery: "the battery", sensor: "a sensor", connectivity: "the connection" };
 
-/** Severity counts as bar segments, most severe first; `withNone` adds devices without issues. */
+/** "Start here: the battery is the likely cause on all 10 of the devices most in need of care." */
+export const likelyCauseText = (count: number, lowestScoringTotal: number, noun: string): string =>
+  `Start here: ${CAUSE_SUBJECTS[noun] ?? `the ${noun}`} is the likely cause on ${
+    count === lowestScoringTotal ? `all ${count}` : `${count} of the ${lowestScoringTotal}`
+  } of the devices most in need of care.`;
+
+/** The "start here" note on a group whose part explains the devices most in need of care. */
+export const LikelyCauseNote: React.FC<{ className?: string; children: React.ReactNode }> = ({ className, children }) => (
+  <p
+    className={cn(
+      "rounded-lg bg-primary/5 p-3 text-sm font-medium text-foreground ring-1 ring-inset ring-primary/20",
+      className
+    )}
+  >
+    {children}
+  </p>
+);
+
+/** Severity counts as bar segments, most urgent first; `withNone` adds devices without issues. */
 export const severitySegments = (counts: Partial<Record<string, number>>, withNone = false): BarSegment[] =>
   [...SEVERITY_ORDER, ...(withNone ? (["NONE"] as const) : [])].map((severity) => ({
     key: severity,
-    label: severity === "NONE" ? "No issues" : SEVERITY_LABELS[severity],
+    label: severity === "NONE" ? "Nothing to do" : SEVERITY_LABELS[severity],
     count: counts[severity] || 0,
     className: SEVERITY_BAR_CLASSES[severity],
   }));
@@ -227,7 +283,7 @@ export const DistributionList: React.FC<{ rows: DistributionRow[]; max: number }
   </ul>
 );
 
-/** Devices with a finding split into those where it persists and those where it is new today. */
+/** Devices with a finding split into those where it is ongoing and those where it is new today. */
 export const NewVsPersistingBar: React.FC<{ count: number; newCount: number; scale: number }> = ({
   count,
   newCount,
@@ -247,17 +303,18 @@ export const NewVsPersistingLegend: React.FC = () => (
     </span>
     <span className="flex items-center gap-1.5">
       <span className="h-2.5 w-2.5 rounded-sm bg-slate-400 dark:bg-slate-500" aria-hidden="true" />
-      Persisting
+      Ongoing
     </span>
   </span>
 );
 
 type IconComponent = ComponentType<{ className?: string; size?: number | string }>;
 
+// The part itself, not its fault: a group is about looking after it.
 const SUBSYSTEM_ICONS: Record<string, IconComponent> = {
-  battery: AqBatteryLow,
-  sensor: AqSignal01,
-  connectivity: AqWifiOff,
+  battery: AqBatteryCharging01,
+  sensor: AqActivity,
+  connectivity: AqWifi,
 };
 
 export const SubsystemIcon: React.FC<{ subsystem: string; urgent?: boolean; className?: string }> = ({
@@ -270,7 +327,7 @@ export const SubsystemIcon: React.FC<{ subsystem: string; urgent?: boolean; clas
     <span
       className={cn(
         "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-        urgent ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300" : "bg-muted text-foreground",
+        urgent ? "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300" : "bg-muted text-foreground",
         className
       )}
       aria-hidden="true"
@@ -280,10 +337,10 @@ export const SubsystemIcon: React.FC<{ subsystem: string; urgent?: boolean; clas
   );
 };
 
-/** "New today", or how many days in a row the longest-running of the shown issues has been found. */
+/** "Found today", or how many days in a row the longest-running of the shown issues has been found. */
 export const OngoingCell: React.FC<{ days: number; since: string | null }> = ({ days, since }) =>
   days <= 1 ? (
-    <span className="font-medium text-foreground">New today</span>
+    <span className="font-medium text-foreground">Found today</span>
   ) : (
     <>
       <span className="block font-medium text-foreground">{days} days</span>

@@ -3,6 +3,8 @@
  *
  * - Nothing is sent unless NEXT_PUBLIC_POSTHOG_KEY is set in the server's environment (read when the
  *   server runs, see lib/public-env.ts).
+ * - Nothing is sent from staging or PR previews either, whatever their environment holds
+ *   (SEND_FROM_TEST_SERVERS below).
  * - posthog-js is imported lazily once the page is idle, so it never lands in a route chunk.
  *   Calls made before it loads wait in a short queue.
  * - Only pageviews and the named events below are captured: autocapture, rage clicks and dead
@@ -54,6 +56,9 @@ export const ROUTE_TEMPLATES = [
   "/dashboard/network-health",
   "/dashboard/network-health/issues",
   "/dashboard/reports",
+  "/dashboard/collocations",
+  "/dashboard/collocations/new",
+  "/dashboard/collocations/[id]",
   "/dashboard/settings",
   "/dashboard/settings/device-profiles",
   "/dashboard/settings/device-profiles/[id]",
@@ -236,8 +241,24 @@ let credentialTimer: ReturnType<typeof setTimeout> | null = null
 let initScheduled = false
 let failedLoads = 0
 
+/**
+ * Staging and PR previews get their PostHog key from the staging env secret, which holds the same
+ * key as production, so their visits would land in the live project. PostHog stays off there.
+ * Set this to true while checking analytics on staging or a preview, and back to false after.
+ */
+const SEND_FROM_TEST_SERVERS = false
+
+/**
+ * Staging (a host containing `stage`/`staging`, as in lib/config.js) or a PR preview (Cloud Run
+ * services named `<branch>-beacon-preview`).
+ */
+export const isTestServerHost = (hostname: string): boolean => /stag(e|ing)|preview/i.test(hostname)
+
 export const isAnalyticsEnabled = () =>
-  Boolean(POSTHOG_KEY) && typeof window !== "undefined" && failedLoads < MAX_LOAD_ATTEMPTS
+  Boolean(POSTHOG_KEY) &&
+  typeof window !== "undefined" &&
+  (SEND_FROM_TEST_SERVERS || !isTestServerHost(window.location.hostname)) &&
+  failedLoads < MAX_LOAD_ATTEMPTS
 
 // Sign-in hand-offs and reset links carry a token in the URL. PostHog starts once the app has
 // consumed it, so neither an event nor a replay can pick it up.
@@ -279,7 +300,7 @@ function flushQueue(posthog: PostHog) {
   }
 }
 
-/** Loads and starts PostHog once. Safe to call repeatedly; does nothing without a key. */
+/** Loads and starts PostHog once. Safe to call repeatedly; does nothing without a key or on a test server. */
 export function initAnalytics(): void {
   if (!isAnalyticsEnabled() || loading || credentialTimer) return
 

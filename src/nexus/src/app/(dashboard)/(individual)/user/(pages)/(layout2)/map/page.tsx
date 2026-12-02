@@ -1,25 +1,13 @@
 import React from 'react';
-import { Metadata } from 'next';
 import { MapPage } from '@/modules/airqo-map';
+import { createRouteMetadata } from '@/shared/lib/metadata';
 
-export const metadata: Metadata = {
+export const metadata = createRouteMetadata({
   title: 'Air Quality Map',
   description:
-    'Interactive map showing real-time air quality data across monitoring locations in Africa.',
-  openGraph: {
-    title: 'Air Quality Map | AirQo Nexus',
-    description:
-      'Interactive map showing real-time air quality data across monitoring locations in Africa.',
-    images: [
-      {
-        url: '/images/illustration.jpg',
-        width: 1200,
-        height: 630,
-        alt: 'AirQo Nexus - Air Quality Map',
-      },
-    ],
-  },
-};
+    'Explore air quality readings and monitoring locations across Africa with the AirQo Nexus map.',
+  noIndex: true,
+});
 
 const Page = () => {
   return <MapPage />;

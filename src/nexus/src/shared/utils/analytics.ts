@@ -1,7 +1,12 @@
 import posthog from 'posthog-js';
-import type { PostHog } from 'posthog-js';
+import type { BeforeSendFn, PostHog } from 'posthog-js';
 import ReactGA from 'react-ga4';
-import { AIRQO_APP_NAME } from './analyticsConstants';
+import {
+  AIRQO_APP_NAME,
+  AIRQO_APP_VERSION,
+  GA_MEASUREMENT_ID,
+} from './analyticsConstants';
+import { sanitizeAnalyticsPath } from '@/shared/lib/analytics-route';
 
 const ANALYTICS_EVENT_REDACTIONS = new Set([
   'email',
@@ -26,6 +31,19 @@ const ANALYTICS_EVENT_REDACTIONS = new Set([
   'location_name',
   'chart_title',
   'title',
+  'user_email_hash',
+  'message_hash',
+  'search_term_hashed',
+  'location_id_hashed',
+  'location_name_hashed',
+  'location_names_hashed',
+  'site_id_hashed',
+  'selected_site_ids_hashed',
+  'selected_grid_ids_hashed',
+  'search_term',
+  'search_query',
+  'query',
+  'filter_value',
 ]);
 
 const isSensitiveAnalyticsKey = (key: string): boolean => {
@@ -35,16 +53,17 @@ const isSensitiveAnalyticsKey = (key: string): boolean => {
   if (
     normalizedKey === 'has_token' ||
     normalizedKey === 'token_status' ||
-    normalizedKey === 'user_email_hash' ||
-    normalizedKey === 'location_id_hashed' ||
-    normalizedKey === 'location_name_hashed' ||
-    normalizedKey === 'site_id_hashed'
+    normalizedKey === 'distinct_id' ||
+    normalizedKey === '$anon_distinct_id' ||
+    normalizedKey === '$device_id' ||
+    normalizedKey === '$session_id'
   ) {
     return false;
   }
 
   return (
     ANALYTICS_EVENT_REDACTIONS.has(normalizedKey) ||
+    /(?:^|_)(?:id|ids)(?:_hashed)?$/i.test(normalizedKey) ||
     /(?:^|_)(?:password|token|secret|authorization|api_key)(?:_|$)|(?:email|phone)/i.test(
       normalizedKey
     ) ||
@@ -52,6 +71,22 @@ const isSensitiveAnalyticsKey = (key: string): boolean => {
     /(?:^|_)(?:site|location)_names?$/i.test(normalizedKey)
   );
 };
+
+const sanitizeAnalyticsUrl = (value: string): string | null => {
+  try {
+    const url = new URL(value, 'https://analytics.invalid');
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return `${url.origin}${sanitizeAnalyticsPath(url.pathname)}`;
+  } catch {
+    return null;
+  }
+};
+
+const isAnalyticsUrlKey = (key: string): boolean =>
+  /(?:url|referrer|page_location)$/i.test(key);
+
+const isAnalyticsPathKey = (key: string): boolean =>
+  /(?:^|[_$])(?:path|pathname|page_path)$/i.test(key);
 
 const sanitizeAnalyticsProperties = (
   properties: Record<string, unknown>
@@ -62,24 +97,88 @@ const sanitizeAnalyticsProperties = (
         return sanitized;
       }
 
+      let sanitizedValue: unknown = value;
       if (Array.isArray(value)) {
-        sanitized[key] = value.map(item =>
-          item && typeof item === 'object' && !Array.isArray(item)
-            ? sanitizeAnalyticsProperties(item as Record<string, unknown>)
-            : item
-        );
+        sanitizedValue = value
+          .map(item =>
+            item && typeof item === 'object' && !Array.isArray(item)
+              ? sanitizeAnalyticsProperties(item as Record<string, unknown>)
+              : sanitizeAnalyticsPropertyValue(key, item)
+          )
+          .filter(item => item !== undefined);
       } else if (value && typeof value === 'object') {
-        sanitized[key] = sanitizeAnalyticsProperties(
+        sanitizedValue = sanitizeAnalyticsProperties(
           value as Record<string, unknown>
         );
       } else {
-        sanitized[key] = value;
+        sanitizedValue = sanitizeAnalyticsPropertyValue(key, value);
       }
 
+      if (sanitizedValue !== undefined) sanitized[key] = sanitizedValue;
       return sanitized;
     },
     {}
   );
+
+const sanitizeAnalyticsPropertyValue = (
+  key: string,
+  value: unknown
+): unknown => {
+  if (typeof value !== 'string') return value;
+
+  if (isAnalyticsUrlKey(key)) {
+    return sanitizeAnalyticsUrl(value) ?? undefined;
+  }
+
+  if (isAnalyticsPathKey(key)) {
+    return sanitizeAnalyticsPath(value.split(/[?#]/, 1)[0]);
+  }
+
+  return value;
+};
+
+/** Safe GA4 location parameters that override the SDK's full-URL defaults. */
+export const getSanitizedAnalyticsPageContext = (): Record<string, string> => {
+  if (typeof window === 'undefined') return {};
+
+  const pageLocation = sanitizeAnalyticsUrl(window.location.href);
+  const pageReferrer = document.referrer
+    ? sanitizeAnalyticsUrl(document.referrer)
+    : null;
+
+  return {
+    ...(pageLocation ? { page_location: pageLocation } : {}),
+    ...(pageReferrer ? { page_referrer: pageReferrer } : {}),
+  };
+};
+
+/** Sanitize SDK-enriched URLs as well as properties supplied by the app. */
+export const sanitizePostHogEvent: BeforeSendFn = event => {
+  if (!event) return null;
+
+  const properties = sanitizeAnalyticsProperties(
+    (event.properties || {}) as Record<string, unknown>
+  );
+
+  return {
+    ...event,
+    properties,
+    ...(event.$set
+      ? {
+          $set: sanitizeAnalyticsProperties(
+            event.$set as Record<string, unknown>
+          ),
+        }
+      : {}),
+    ...(event.$set_once
+      ? {
+          $set_once: sanitizeAnalyticsProperties(
+            event.$set_once as Record<string, unknown>
+          ),
+        }
+      : {}),
+  };
+};
 
 const getProductFlow = (): 'individual' | 'organization' | 'shared' => {
   if (typeof window === 'undefined') return 'shared';
@@ -109,35 +208,12 @@ export const capturePostHogEvent = (
     {
       ...sanitizeAnalyticsProperties(properties),
       app_name: AIRQO_APP_NAME,
-      app_version: process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
+      app_version: AIRQO_APP_VERSION,
       environment: process.env.NODE_ENV || 'production',
       product_flow: getProductFlow(),
     },
     options
   );
-};
-
-/**
- * Simple FNV-1a hash function for client-side anonymization
- * We use this instead of crypto.subtle to keep it synchronous and fast
- */
-export const hashId = (str: string): string => {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
-};
-
-/**
- * Anonymizes site data for analytics
- */
-export const anonymizeSiteData = (siteId: string) => {
-  return {
-    site_id_hashed: hashId(siteId),
-    // We don't include the name at all
-  };
 };
 
 /**
@@ -149,13 +225,24 @@ export const trackEvent = (
 ) => {
   capturePostHogEvent(null, eventName, properties);
 
-  // Track to Google Analytics
+  captureGoogleAnalyticsEvent('engagement', eventName, properties);
+};
+
+/** Capture a sanitized GA4 event only when a measurement ID is configured. */
+export const captureGoogleAnalyticsEvent = (
+  category: string,
+  action: string,
+  properties?: Record<string, unknown>
+) => {
+  if (!GA_MEASUREMENT_ID) return;
+
   try {
     ReactGA.event({
-      category: 'engagement',
-      action: eventName,
       ...sanitizeAnalyticsProperties(properties || {}),
+      category,
+      action,
       app_name: AIRQO_APP_NAME,
+      ...getSanitizedAnalyticsPageContext(),
     } as never);
   } catch (error) {
     console.warn('Google Analytics tracking failed:', error);
@@ -166,11 +253,14 @@ export const trackEvent = (
  * Track page views to Google Analytics
  */
 export const trackPageView = (page: string) => {
+  if (!GA_MEASUREMENT_ID) return;
+
   try {
     ReactGA.send({
       hitType: 'pageview',
-      page,
+      page: sanitizeAnalyticsPath(page.split(/[?#]/, 1)[0]),
       app_name: AIRQO_APP_NAME,
+      ...getSanitizedAnalyticsPageContext(),
     } as never);
   } catch (error) {
     console.warn('Google Analytics pageview tracking failed:', error);

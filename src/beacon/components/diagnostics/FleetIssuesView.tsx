@@ -8,8 +8,11 @@ import { checkTypeLabel, formatDiagnosisDate } from "@/components/diagnostics/Di
 import {
   BackButton,
   BarLegend,
+  LikelyCauseNote,
   NewPill,
+  NotReportingPill,
   OngoingCell,
+  SEVERITY_LABELS,
   ScorePill,
   SeverityPill,
   StackedBar,
@@ -31,9 +34,12 @@ import {
   countLikelyCauses,
   countSeverities,
   filterDevices,
+  issueAction,
+  issueImpact,
   longestStreak as streakOf,
   matchingIssues,
   scoresFromWorstDevices,
+  silentDeviceIds,
   sortDevices,
   subsystemLabel,
   subsystemNoun,
@@ -42,10 +48,26 @@ import {
 import type { DeviceSortOrder } from "@/lib/fleet-health";
 import { cn } from "@/lib/utils";
 import { IssueSeverity, SEVERITY_ORDER } from "@/types/diagnostics";
+import type { IssueImpact } from "@/types/diagnostics";
 import { trackEvent } from "@/lib/analytics";
 
 const PAGE_SIZE = 25;
 const ISSUES_SHOWN = 3;
+
+const IMPACT_TITLES: Record<IssueImpact, { title: string; note: string }> = {
+  accuracy: {
+    title: "Findings that can affect accuracy",
+    note: "Sensor findings. These devices' readings are worth a second look until a check clears them.",
+  },
+  gaps: {
+    title: "Findings that can cause gaps",
+    note: "Power and connection findings. They mainly mean missing hours, so expect some gaps in these devices' data.",
+  },
+  other: { title: "Other findings", note: "Maintenance findings that are neither about accuracy nor gaps." },
+};
+
+const isImpact = (value: string | null | undefined): value is IssueImpact =>
+  value === "accuracy" || value === "gaps" || value === "other";
 
 interface FleetIssuesViewProps {
   group: string;
@@ -56,9 +78,10 @@ interface FleetIssuesViewProps {
 }
 
 /**
- * One day's issues as one row per device, optionally limited to a subsystem (`?subsystem=battery`;
- * `?subsystem=` with no value is the issues without one). `?date=` picks the day (the latest
- * diagnosed day without it) and `?q=` is the search.
+ * One day's findings as one row per device, optionally limited to a subsystem (`?subsystem=battery`;
+ * `?subsystem=` with no value is the findings without one) or to what they mean for the data
+ * (`?impact=accuracy`, `gaps` or `other`). `?date=` picks the day (the latest diagnosed day without
+ * it) and `?q=` is the search.
  */
 export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesViewProps) {
   const searchParams = useSearchParams();
@@ -66,6 +89,8 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
   const subsystemParam = searchParams?.get("subsystem") ?? null;
   const scoped = subsystemParam !== null;
   const subsystem = subsystemParam?.trim().toLowerCase() || "";
+  const impactParam = searchParams?.get("impact");
+  const impact = isImpact(impactParam) ? impactParam : null;
 
   const queryParam = searchParams?.get("q") || "";
   const [query, setQuery] = useState(queryParam);
@@ -88,15 +113,18 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
   const issues = useMemo(
     () =>
       (issuesQuery.data?.issues || []).filter(
-        (issue) => !scoped || (issue.subsystem?.trim().toLowerCase() || "") === subsystem
+        (issue) =>
+          (!scoped || (issue.subsystem?.trim().toLowerCase() || "") === subsystem) &&
+          (!impact || issueImpact(issue) === impact)
       ),
-    [issuesQuery.data?.issues, scoped, subsystem]
+    [issuesQuery.data?.issues, scoped, subsystem, impact]
   );
   const devices = useMemo(
     () => summariseDevices(issues, scoresFromWorstDevices(summary?.worst_devices)),
     [issues, summary?.worst_devices]
   );
   const checks = useMemo(() => checkTypeCounts(devices), [devices]);
+  const silentIds = useMemo(() => silentDeviceIds(summary?.worst_devices), [summary?.worst_devices]);
   const filters = useMemo(() => ({ checkType, severity, newOnly, query }), [checkType, severity, newOnly, query]);
   const filtered = useMemo(() => sortDevices(filterDevices(devices, filters), sort), [devices, filters, sort]);
 
@@ -108,6 +136,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
   const likelyCauses = countLikelyCauses(devices, summary?.worst_devices);
   const longestStreak = devices.reduce((max, device) => Math.max(max, device.longestStreakDays), 0);
   const label = scoped ? subsystemLabel(subsystem) : null;
+  const heading = label ? `${label} maintenance` : impact ? IMPACT_TITLES[impact].title : "All findings";
   const truncated = Boolean(issuesQuery.data?.truncated);
   const filtersSet = Boolean(checkType || severity || newOnly || query.trim());
 
@@ -143,14 +172,15 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
             {parentTitle}
           </Link>
           <AqChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-          <span aria-current="page">{label ?? "All issues"}</span>
+          <span aria-current="page">{label ?? (impact ? IMPACT_TITLES[impact].title : "All findings")}</span>
         </nav>
       </div>
 
       <div className="flex flex-wrap items-center gap-3.5">
         {scoped && <SubsystemIcon subsystem={subsystem} urgent={segments[0].count > 0} className="h-12 w-12" />}
         <div className="min-w-0 flex-1 space-y-0.5">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">{label ? `${label} issues` : "All issues"}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">{heading}</h1>
+          {impact && !scoped && <p className="text-sm text-foreground">{IMPACT_TITLES[impact].note}</p>}
           <p className="text-sm text-muted-foreground">
             {loading
               ? "Loading the day's diagnosis…"
@@ -158,7 +188,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
               ? "The day's diagnosis could not be loaded."
               : !diagnosisDate
               ? "No day has been diagnosed yet."
-              : `${plural(devices.length, "device")} · ${plural(issues.length, "issue")} on ${formatDiagnosisDate(diagnosisDate, "EEE d MMM yyyy")}`}
+              : `${plural(devices.length, "device")} · ${plural(issues.length, "finding")} on ${formatDiagnosisDate(diagnosisDate, "EEE d MMM yyyy")}`}
           </p>
         </div>
       </div>
@@ -171,7 +201,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
       ) : error ? (
         <Card className="p-10 text-center border-dashed">
           <AqAlertTriangle className="w-10 h-10 text-amber-500 mx-auto mb-2" />
-          <h2 className="text-base font-semibold text-foreground">The issues could not be loaded</h2>
+          <h2 className="text-base font-semibold text-foreground">The findings could not be loaded</h2>
           <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">{(error as Error).message}</p>
           <Button
             onClick={() => {
@@ -191,17 +221,17 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
           {issues.length > 0 && (
             <Card className="grid gap-x-8 gap-y-5 p-5 sm:px-6 md:grid-cols-[minmax(0,1fr)_auto]">
               <div className="space-y-2.5">
-                <h2 className="text-sm font-semibold text-foreground">Severity of the {plural(issues.length, "issue")}</h2>
+                <h2 className="text-sm font-semibold text-foreground">Priority of the {plural(issues.length, "finding")}</h2>
                 <StackedBar segments={segments} total={issues.length} className="h-3" />
                 <BarLegend segments={segments.filter((segment) => segment.count > 0)} />
               </div>
               <div className="flex flex-wrap items-start gap-8">
-                <OverviewStat label="Devices with new issues" value={newDeviceCount} />
-                <OverviewStat label="Longest-running" value={longestStreak <= 1 ? "New" : `${longestStreak} days`} />
+                <OverviewStat label="Caught today" value={newDeviceCount} note={newDeviceCount === 1 ? "device" : "devices"} />
+                <OverviewStat label="Open longest" value={longestStreak <= 1 ? "Today" : `${longestStreak} days`} />
                 {scoped && likelyCauses > 0 && summary && (
-                  <p className="max-w-[18rem] rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                  <LikelyCauseNote className="max-w-[18rem]">
                     {likelyCauseText(likelyCauses, summary.worst_devices.length, subsystemNoun(subsystem))}
-                  </p>
+                  </LikelyCauseNote>
                 )}
               </div>
             </Card>
@@ -213,7 +243,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                 <h2 className="mr-auto text-base font-semibold text-foreground">Devices</h2>
                 <div className="relative w-full sm:w-72">
                   <label htmlFor="issues-search" className="sr-only">
-                    Search devices and issues
+                    Search devices and findings
                   </label>
                   <AqSearchSm className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -226,7 +256,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                   />
                 </div>
                 <label htmlFor="issues-severity" className="sr-only">
-                  Severity
+                  Priority
                 </label>
                 <select
                   id="issues-severity"
@@ -234,10 +264,10 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                   onChange={(e) => updateTracked(setSeverity, "severity")((e.target.value || null) as IssueSeverity | null)}
                   className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                 >
-                  <option value="">All severities</option>
+                  <option value="">All priorities</option>
                   {SEVERITY_ORDER.map((value) => (
                     <option key={value} value={value}>
-                      {value.charAt(0) + value.slice(1).toLowerCase()}
+                      {SEVERITY_LABELS[value]}
                     </option>
                   ))}
                 </select>
@@ -252,7 +282,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                     onChange={(e) => updateTracked(setNewOnly, "new_only")(e.target.checked)}
                     className="h-4 w-4 accent-primary"
                   />
-                  New issues only
+                  New findings only
                 </label>
                 <label htmlFor="issues-sort" className="sr-only">
                   Sort devices
@@ -301,7 +331,15 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
             {shown.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  {devices.length === 0 ? "No issues were found on this day." : "No devices match these filters."}
+                  {!diagnosisDate
+                    ? "No day has been diagnosed yet."
+                    : !summary?.devices_diagnosed
+                    ? "No device was diagnosed on this day."
+                    : devices.length === 0
+                    ? scoped || impact
+                      ? "No device has findings of this kind on this day."
+                      : "Every device passed its checks on this day."
+                    : "No devices match these filters."}
                 </p>
                 {filtersSet && (
                   <Button variant="outline" onClick={clearFilters}>
@@ -315,8 +353,8 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                   <thead>
                     <tr className="border-b border-border bg-muted/50 text-left text-xs font-medium text-muted-foreground">
                       <th scope="col" className="py-2.5 pl-6 pr-3 font-medium">Device</th>
-                      <th scope="col" className="px-3 py-2.5 font-medium">What the diagnosis found</th>
-                      <th scope="col" className="px-3 py-2.5 font-medium">Ongoing</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">What we noticed, and the next step</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">Open for</th>
                       <th scope="col" className="py-2.5 pl-3 pr-6">
                         <span className="sr-only">Actions</span>
                       </th>
@@ -337,9 +375,13 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                             </Link>
                             <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                               {filtersSet
-                                ? `${visible.length} of ${plural(device.issues.length, "issue")} match`
-                                : plural(device.issues.length, "issue")}
-                              {device.healthScore !== null && <ScorePill score={device.healthScore} />}
+                                ? `${visible.length} of ${plural(device.issues.length, "finding")} match`
+                                : plural(device.issues.length, "finding")}
+                              {silentIds.has(device.deviceId) ? (
+                                <NotReportingPill />
+                              ) : (
+                                device.healthScore !== null && <ScorePill score={device.healthScore} />
+                              )}
                             </div>
                           </td>
                           <td className="w-3/5 px-3 py-3">
@@ -353,13 +395,16 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                                     {issue.description && (
                                       <span className="block text-xs text-muted-foreground">{issue.description}</span>
                                     )}
+                                    <span className="mt-0.5 block text-xs text-foreground">
+                                      <span className="font-medium text-primary">Next step:</span> {issueAction(issue)}
+                                    </span>
                                   </span>
                                 </li>
                               ))}
                             </ul>
                             {more > 0 && (
                               <Link href={href} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
-                                {plural(more, filtersSet ? "more matching issue" : "more issue")}
+                                {plural(more, filtersSet ? "more matching finding" : "more finding")}
                               </Link>
                             )}
                           </td>
@@ -369,7 +414,7 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
                           <td className="py-3 pl-3 pr-6 text-right">
                             <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-primary">
                               <Link href={href}>
-                                Inspect
+                                Open
                                 <AqArrowRight className="h-3.5 w-3.5" />
                               </Link>
                             </Button>
@@ -412,9 +457,10 @@ export function FleetIssuesView({ group, parentTitle, basePath }: FleetIssuesVie
   );
 }
 
-const OverviewStat: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
+const OverviewStat: React.FC<{ label: string; value: React.ReactNode; note?: string }> = ({ label, value, note }) => (
   <div>
     <div className="text-xs font-medium text-muted-foreground">{label}</div>
     <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">{value}</div>
+    {note && <div className="text-xs text-muted-foreground">{note}</div>}
   </div>
 );

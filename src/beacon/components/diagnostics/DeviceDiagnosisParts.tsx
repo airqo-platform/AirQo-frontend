@@ -7,6 +7,7 @@ import {
   SEVERITY_BAR_CLASSES,
   SEVERITY_LABELS,
   SubsystemIcon,
+  lifecycleLabel,
   plural,
 } from "@/components/diagnostics/FleetHealthParts";
 import { Button } from "@/components/ui/button";
@@ -50,14 +51,12 @@ const BAND_LEGEND: Array<{ band: ScoreBand; label: string }> = [
 
 const LIFECYCLE_PILL: Record<string, string> = {
   HEALTHY: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  RECOVERING: "bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-300",
-  DEGRADING: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  SUSPICIOUS: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
-  LIKELY_FAILURE: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  FAILED: "bg-red-200 text-red-900 dark:bg-red-500/25 dark:text-red-200",
+  RECOVERING: "bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300",
+  DEGRADING: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
+  SUSPICIOUS: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  LIKELY_FAILURE: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
+  FAILED: "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
 };
-
-const sentenceCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 
 export const LifecyclePill: React.FC<{ state: LifecycleState | string; score?: number | null; className?: string }> = ({
   state,
@@ -71,7 +70,7 @@ export const LifecyclePill: React.FC<{ state: LifecycleState | string; score?: n
       className
     )}
   >
-    {sentenceCase(state.replace(/_/g, " "))}
+    {lifecycleLabel(state)}
     {typeof score === "number" && <span className="tabular-nums">&nbsp;· {score} / 100</span>}
   </span>
 );

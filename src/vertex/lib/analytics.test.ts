@@ -24,6 +24,7 @@ import {
   getPlatform,
   getRouteTemplate,
   isAnalyticsEnabled,
+  isTestServerHost,
   sanitizeProperties,
   startSignIn,
   stripUrlDetails,
@@ -185,6 +186,17 @@ describe('environment', () => {
 
   it('falls back to NEXT_PUBLIC_ENV when the page has no host', () => {
     expect(getAnalyticsEnvironment('')).toBe(process.env.NEXT_PUBLIC_ENV || 'development');
+  });
+});
+
+describe('test servers', () => {
+  it('are staging and PR preview hosts, where PostHog stays off', () => {
+    expect(isTestServerHost('staging-vertex.airqo.net')).toBe(true);
+    expect(isTestServerHost('vertex-stage.airqo.net')).toBe(true);
+    expect(isTestServerHost('feat-x-vertex-preview-abc123-ew.a.run.app')).toBe(true);
+    expect(isTestServerHost('vertex.airqo.net')).toBe(false);
+    expect(isTestServerHost('localhost')).toBe(false);
+    expect(isTestServerHost('')).toBe(false);
   });
 });
 

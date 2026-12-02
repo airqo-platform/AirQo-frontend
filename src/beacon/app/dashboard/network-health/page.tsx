@@ -19,7 +19,7 @@ export default function NetworkHealthPage() {
         canManage={false}
         basePath={ROUTES.NETWORK_HEALTH}
         title="Network Health"
-        description="What the nightly diagnosis found on your organisation's devices, grouped by the part of the device to fix."
+        description="How your organisation's devices are doing, and the maintenance that will keep them reporting well."
       />
     </Suspense>
   );

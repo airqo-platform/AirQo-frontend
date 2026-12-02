@@ -85,8 +85,14 @@ export const useHomeExperience = (
         siteIds.includes(reading.site_id)
       )
     );
+    // The updates section is independent from charts, preferences and the
+    // local visualizer draft. Only wait for auth, the saved comparison list,
+    // and readings for the selected sites.
     const updatesLoading =
-      enabled && siteIds.length > 0 && recentReadings.isLoading;
+      userLoading ||
+      (enabled &&
+        (savedComparisons.isLoading ||
+          (siteIds.length > 0 && recentReadings.isLoading)));
     const locationUpdates = updatesLoading
       ? []
       : siteIds.map(siteId => {

@@ -23,6 +23,7 @@ import { MapControls } from './MapControls';
 import { MapLegend } from './MapLegend';
 import { MapNodes } from './MapNodes';
 import { MapLoadingOverlay } from './MapLoadingOverlay';
+import { MapConfigurationFallback } from './MapConfigurationFallback';
 import { PollutantSelector } from './PollutantSelector';
 import { DataProviderFilter } from './DataProviderFilter';
 import { SpatialHeatmapMarker } from './SpatialHeatmapMarker';
@@ -705,20 +706,7 @@ export const EnhancedMap: React.FC<EnhancedMapProps> = ({
   // ── Guard: no token ───────────────────────────────────────────────────────────
 
   if (!mapboxAccessToken) {
-    return (
-      <div
-        className={cn(
-          'flex items-center justify-center h-full bg-muted rounded-lg',
-          className
-        )}
-      >
-        <p className="text-muted-foreground text-center px-4">
-          MapBox access token not configured.
-          <br />
-          <code className="text-xs">NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN</code>
-        </p>
-      </div>
-    );
+    return <MapConfigurationFallback className={className} />;
   }
 
   // ── Render ────────────────────────────────────────────────────────────────────

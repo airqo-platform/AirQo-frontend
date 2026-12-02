@@ -41,6 +41,7 @@ const config: BeaconConfigInput = {
     deviceDataAnalysis: true,
     productTours: true,
     feedback: true,
+    collocationSessions: true,
   },
   map: {
     defaultCenter: [0.3476, 32.5825],

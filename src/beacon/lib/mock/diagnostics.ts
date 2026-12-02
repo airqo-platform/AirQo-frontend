@@ -13,6 +13,7 @@
  * manufacturer; a profile's telemetry mappings say what each field means, as on real devices.
  */
 import { causeTitle, humanizeComponent, humanizeMetric } from "@/lib/device-diagnosis"
+import { devicesByImpact, issueAction, issueImpact } from "@/lib/fleet-health"
 import { decodeStatus, validateStatusCodes } from "@/lib/status-codes"
 import type {
   AgreementIndicator,
@@ -1642,7 +1643,7 @@ function runEngine(profile: DeviceProfile, allRecords: EngineRecord[], options: 
       ? "No data received"
       : facts.length === 0
         ? "All checks passed"
-        : `${top ? causeTitle(top) : facts[0].title}${facts.length > 1 ? ` and ${facts.length - 1} more issue${facts.length === 2 ? "" : "s"}` : ""}`
+        : `${top ? causeTitle(top) : facts[0].title}${facts.length > 1 ? ` and ${facts.length - 1} more finding${facts.length === 2 ? "" : "s"}` : ""}`
   const summary =
     records.length === 0
       ? `No readings arrived in the ${windowHours} hours evaluated, so nothing else could be checked.`
@@ -1874,16 +1875,18 @@ function streakOf(device: DemoDevice, date: string, code: string): { days: numbe
   return streak
 }
 
+
 function dailyIssues(core: DayCore): DailyIssue[] {
   return core.result.facts.map((f) => {
     const streak = streakOf(core.device, core.date, f.code) ?? { days: 1, start: core.date }
+    const subsystem = f.component_type || "other"
     return {
       issue_code: f.code,
       check_type: f.check,
       component_name: f.component_name,
       metric_key: f.metric ?? null,
       title: f.title || f.check,
-      subsystem: f.component_type || "other",
+      subsystem,
       severity: f.severity,
       confidence: f.confidence,
       description: f.description,
@@ -1891,6 +1894,8 @@ function dailyIssues(core: DayCore): DailyIssue[] {
       is_new: streak.days === 1,
       streak_days: streak.days,
       streak_start_date: streak.start,
+      action: issueAction({ check_type: f.check, subsystem, component_name: f.component_name }),
+      impact: issueImpact({ check_type: f.check, subsystem }),
     }
   })
 }
@@ -2310,10 +2315,17 @@ function fleetSummary(devices: DemoDevice[], day: string | null, topN: number): 
       top_cause_code: summary.top_cause_code ?? null,
       headline: summary.headline ?? null,
     }))
+  const dayIssues = entries.flatMap(({ core, summary }) => summary.issues.map((issue) => ({ ...issue, device_id: core.device._id })))
+  const byImpact = devicesByImpact(dayIssues)
   return {
     diagnosis_date: day,
     devices_diagnosed: entries.length,
     devices_with_issues: entries.filter((e) => e.summary.issue_count > 0).length,
+    devices_running_well: entries.filter((e) => e.summary.issue_count === 0 && e.summary.lifecycle_state !== "NO_DATA").length,
+    devices_with_new_issues: entries.filter((e) => e.summary.issues.some((issue) => issue.is_new)).length,
+    devices_recovered: entries.filter((e) => e.summary.issue_count === 0 && (e.summary.resolved_issue_codes?.length ?? 0) > 0).length,
+    // Like the API, only impacts that some device has
+    devices_by_impact: Object.fromEntries(Object.entries(byImpact).filter(([, count]) => count > 0)),
     average_health_score: scored.length ? round(mean(scored), 1) : null,
     lifecycle_state_counts: states,
     max_severity_counts: severities,

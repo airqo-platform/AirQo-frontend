@@ -12,7 +12,7 @@ import { getPollutantLabel } from '@/shared/components/charts/utils';
 import type { PollutantType } from '@/shared/components/charts/types';
 import { useResizeObserver } from '@/shared/hooks';
 import { AqWind01 } from '@airqo/icons-react';
-import { anonymizeSiteData, trackEvent } from '@/shared/utils/analytics';
+import { trackEvent } from '@/shared/utils/analytics';
 import { getSiteDisplayName } from '@/shared/utils/siteUtils';
 
 export const AnalyticsCard: React.FC<AnalyticsCardProps> = memo(
@@ -86,7 +86,6 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = memo(
         onClick={() => {
           if (!interactive) return;
           trackEvent('analytics_card_clicked', {
-            ...anonymizeSiteData(siteData._id),
             pollutant: displayPollutant,
             aqi_status: status,
           });
@@ -99,7 +98,6 @@ export const AnalyticsCard: React.FC<AnalyticsCardProps> = memo(
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             trackEvent('analytics_card_clicked', {
-              ...anonymizeSiteData(siteData._id),
               pollutant: displayPollutant,
               aqi_status: status,
             });

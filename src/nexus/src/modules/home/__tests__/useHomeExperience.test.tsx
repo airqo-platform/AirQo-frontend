@@ -138,6 +138,44 @@ describe('useHomeExperience', () => {
     expect(JSON.stringify(result.current)).not.toContain('token=abc');
   });
 
+  it('loads place updates while charts, preferences and the local draft are pending', async () => {
+    mockPreferences.isLoading = true;
+    mockCharts.isLoading = true;
+    mockComparisons.comparisons = [
+      {
+        id: 'comp-1',
+        name: 'Saved places',
+        site_ids: ['site-1'],
+        sites: [{ id: 'site-1', location: 'Akwa' }],
+        updated_at: '2026-02-01T00:00:00.000Z',
+      },
+    ];
+    mockReadings.readings = [
+      {
+        site_id: 'site-1',
+        aqi_index: 24,
+        aqi_category: 'Good',
+        time: '2026-03-02T00:00:00.000Z',
+      },
+    ];
+    let finishDraft: (() => void) | undefined;
+    mockLoadWorkspaceDraft.mockReturnValue(
+      new Promise(resolve => {
+        finishDraft = () => resolve(null);
+      })
+    );
+
+    const { result } = renderHook(() => useHomeExperience());
+
+    await waitFor(() => expect(result.current.updatesLoading).toBe(false));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.locationUpdates).toEqual([
+      expect.objectContaining({ name: 'Akwa', aqiIndex: 24 }),
+    ]);
+    finishDraft?.();
+  });
+
   it('does not fetch when there is no active group', async () => {
     mockUserState.activeGroup = null;
 

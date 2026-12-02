@@ -437,6 +437,28 @@ describe('AdaptiveHomePage', () => {
     expect(screen.queryByTestId('home-place-update')).toBeNull();
   });
 
+  it('shows saved-place updates while other personalized content is loading', () => {
+    mockExperience.isLoading = true;
+    mockExperience.activeComparison = { id: 'comp-1', name: 'Saved places' };
+    mockExperience.locationUpdates = [
+      {
+        name: 'Akwa',
+        href: '/user/air-quality/analytics/sites/akwa?site_id=site-1',
+        aqiIndex: 24,
+        aqiCategory: 'Good',
+      },
+    ];
+
+    renderHome();
+
+    expect(
+      screen.getByRole('region', { name: 'Updates from your places' })
+    ).toContainElement(screen.getByTestId('home-place-update'));
+    expect(
+      screen.getByRole('region', { name: 'Loading personalized home content' })
+    ).toBeInTheDocument();
+  });
+
   it('stays usable when a data source fails without showing a raw error', () => {
     mockExperience.hasPartialError = true;
 

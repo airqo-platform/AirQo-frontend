@@ -1,110 +1,90 @@
-/**
- * usePageTracking Hook
- *
- * Tracks page views, dwell time, and session quality metrics for analytics
- */
+'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
-import { usePathname } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useParams, usePathname } from 'next/navigation';
 import { usePostHog } from 'posthog-js/react';
-import {
-  trackPageDwell,
-  trackSessionQuality,
-} from '../utils/enhancedAnalytics';
+import { sanitizeAnalyticsPath } from '@/shared/lib/analytics-route';
+import { trackPageDwell } from '../utils/enhancedAnalytics';
 
-interface SessionMetrics {
-  pagesViewed: number;
-  actionsPerformed: number;
-  sessionDuration: number;
-  errorsEncountered: number;
+interface ActivePage {
+  pathname: string;
+  analyticsPath: string;
+  activeSince: number | null;
 }
 
-export const usePageTracking = () => {
+/** Tracks sanitized route dwell time while excluding time spent in a hidden tab. */
+export const usePageTracking = (): void => {
   const pathname = usePathname();
+  const params = useParams();
   const posthog = usePostHog();
-  const pageStartTime = useRef<number>(Date.now());
-  const sessionStartTime = useRef<number>(Date.now()); // Track full session, not just current page
-  const sessionQualitySent = useRef<boolean>(false); // Prevent duplicate session quality events
-  const sessionMetrics = useRef<SessionMetrics>({
-    pagesViewed: 0,
-    actionsPerformed: 0,
-    sessionDuration: 0,
-    errorsEncountered: 0,
-  });
+  const activePageRef = useRef<ActivePage | null>(null);
 
-  // Track page view and dwell time
+  const analyticsPath = useMemo(
+    () =>
+      sanitizeAnalyticsPath(
+        pathname,
+        (params ?? {}) as Record<string, string | string[]>
+      ),
+    [pathname, params]
+  );
+
+  const recordDwell = useCallback(
+    (transport?: 'sendBeacon' | 'fetch') => {
+      const activePage = activePageRef.current;
+      if (!activePage || activePage.activeSince === null) return;
+
+      const now = Date.now();
+      const seconds = Math.max(0, (now - activePage.activeSince) / 1000);
+      activePage.activeSince = null;
+      trackPageDwell(posthog, activePage.analyticsPath, seconds, {
+        transport,
+      });
+    },
+    [posthog]
+  );
+
   useEffect(() => {
     if (!pathname) return;
 
-    // Reset page start time for dwell tracking
-    pageStartTime.current = Date.now();
-    sessionMetrics.current.pagesViewed += 1;
+    const previousPage = activePageRef.current;
+    if (previousPage?.pathname === pathname) return;
 
-    // Track page dwell time on unmount
-    return () => {
-      const dwellTime = (Date.now() - pageStartTime.current) / 1000;
-      trackPageDwell(posthog, pathname, dwellTime);
+    recordDwell();
+    activePageRef.current = {
+      pathname,
+      analyticsPath,
+      activeSince: document.visibilityState === 'visible' ? Date.now() : null,
     };
-  }, [pathname, posthog]);
+  }, [analyticsPath, pathname, recordDwell]);
 
-  // Track session quality on unmount using pagehide for reliability
   useEffect(() => {
-    const handlePageHide = () => {
-      // Prevent duplicate session quality events
-      if (sessionQualitySent.current) return;
-      sessionQualitySent.current = true;
+    const handleVisibilityChange = () => {
+      const activePage = activePageRef.current;
+      if (!activePage) return;
 
-      // Calculate full session duration in seconds
-      sessionMetrics.current.sessionDuration = Math.floor(
-        (Date.now() - sessionStartTime.current) / 1000
-      );
-
-      // Use sendBeacon transport for reliable transmission during page unload
-      trackSessionQuality(posthog, sessionMetrics.current, {
-        transport: 'sendBeacon',
-      });
-    };
-
-    // Check if pagehide is supported
-    const supportsPageHide = 'onpagehide' in window;
-
-    // Use pagehide for better reliability than beforeunload
-    window.addEventListener('pagehide', handlePageHide);
-
-    // Fallback to visibilitychange only for browsers without pagehide
-    let visibilityChangeHandler: (() => void) | null = null;
-    if (!supportsPageHide) {
-      visibilityChangeHandler = () => {
-        if (document.visibilityState === 'hidden') {
-          handlePageHide();
-        }
-      };
-      document.addEventListener('visibilitychange', visibilityChangeHandler);
-    }
-
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide);
-      if (visibilityChangeHandler) {
-        document.removeEventListener(
-          'visibilitychange',
-          visibilityChangeHandler
-        );
+      if (document.visibilityState === 'hidden') {
+        recordDwell('sendBeacon');
+      } else if (activePage.activeSince === null) {
+        activePage.activeSince = Date.now();
       }
     };
-  }, [posthog]);
 
-  // Increment action count
-  const trackAction = useCallback(() => {
-    sessionMetrics.current.actionsPerformed += 1;
-  }, []);
+    const handlePageHide = () => recordDwell('sendBeacon');
+    const handlePageShow = () => {
+      const activePage = activePageRef.current;
+      if (activePage && activePage.activeSince === null) {
+        activePage.activeSince = Date.now();
+      }
+    };
 
-  // Increment error count
-  const trackError = useCallback(() => {
-    sessionMetrics.current.errorsEncountered += 1;
-  }, []);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
 
-  return {
-    trackAction,
-    trackError,
-  };
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [recordDwell]);
 };

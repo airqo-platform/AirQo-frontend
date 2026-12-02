@@ -69,6 +69,7 @@ const config: BeaconConfigInput = {
     productTours: true,
     // Feedback launcher, page satisfaction banner and the post-sign-in rating prompt
     feedback: true,
+    collocationSessions: true,
   },
   map: {
     // [latitude, longitude]. The demo fleet and generated LoRaWAN gateways are placed around it.
