@@ -18,12 +18,13 @@ import {
   selectUser,
   selectLoggingOut,
 } from '@/shared/store/selectors';
-import { useLogout } from '@/shared/hooks/useLogout';
+import { ErrorState } from '@/shared/components/ui/error-state';
+import { Button } from '@/shared/components/ui/button';
 import type { User } from '@/shared/types/api';
 import { normalizeUser, normalizeGroups } from '@/shared/utils/userUtils';
 import { useGlobalLoading } from '@/shared/providers/global-loading-provider';
-import logger from '@/shared/lib/logger';
 import { AqiConfigProvider } from '@/shared/providers/aqi-config-provider';
+import { useLogout } from '@/shared/hooks/useLogout';
 
 /**
  * Component that automatically fetches and stores user data when authenticated
@@ -35,9 +36,8 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch();
   const activeGroup = useSelector(selectActiveGroup);
   const user = useSelector(selectUser);
-  const logout = useLogout();
   const isLoggingOut = useSelector(selectLoggingOut);
-  const hasLoggedOutForNoGroupRef = useRef(false);
+  const logout = useLogout();
 
   // Memoize userId to prevent unnecessary re-calculations
   const userId = useMemo(() => {
@@ -53,8 +53,12 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
     persistedUserId !== userId;
 
   // Fetch user details only when userId is available and stable
-  const { data, error, isLoading } = useUserDetails(userId);
+  const { data, error, isLoading, mutate } = useUserDetails(userId);
   const fetchedUser = data?.users?.[0] as User | undefined;
+  const normalizedFetchedUser = useMemo(
+    () => normalizeUser(fetchedUser),
+    [fetchedUser]
+  );
   const fetchedGroups = useMemo(
     () => normalizeGroups(fetchedUser?.groups),
     [fetchedUser?.groups]
@@ -82,13 +86,12 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
 
     if (userId && (userId !== prevUserId || hasStalePersistedUser)) {
       dispatch(clearUser());
-      hasLoggedOutForNoGroupRef.current = false; // Reset for new user
     }
   }, [userId, hasStalePersistedUser, dispatch]);
 
   // Use refs to track previous values and prevent unnecessary dispatches
   const prevStatusRef = useRef(status);
-  const prevDataRef = useRef(data);
+  const prevDataRef = useRef<typeof data>();
   const prevErrorRef = useRef(error);
   const prevIsLoadingRef = useRef(isLoading);
 
@@ -138,11 +141,10 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
 
     // Only process data when it actually changes and is valid
     if (data !== prevData && fetchedUser) {
-      const normalizedUser = normalizeUser(fetchedUser);
       const normalizedGroups = fetchedGroups;
 
-      if (normalizedUser) {
-        dispatch(setUser(normalizedUser));
+      if (normalizedFetchedUser) {
+        dispatch(setUser(normalizedFetchedUser));
         dispatch(setGroups(normalizedGroups));
         dispatch(setError(null));
       } else {
@@ -151,29 +153,21 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
         dispatch(setError('Invalid user data received from API'));
       }
     }
-  }, [data, dispatch, fetchedGroups, fetchedUser]);
-
-  // Check if user has no active group after data is loaded and logout if necessary
-  useEffect(() => {
-    if (
-      user &&
-      !activeGroup &&
-      !isLoading &&
-      !hasLoggedOutForNoGroupRef.current
-    ) {
-      logger.warn('User has no active group, logging out to prevent issues');
-      hasLoggedOutForNoGroupRef.current = true;
-      logout();
-    }
-  }, [activeGroup, user, logout, isLoading]);
+  }, [data, dispatch, fetchedGroups, fetchedUser, normalizedFetchedUser]);
 
   // Note: Preferences are managed entirely by SWR in individual components to prevent loops
   // The Redux preferences store is used for cross-component state sharing, not data fetching
 
+  const isWaitingForFetchedGroupsHydration =
+    status === 'authenticated' &&
+    !!normalizedFetchedUser &&
+    fetchedGroups.length > 0 &&
+    !activeGroup;
   const isUserDataLoading =
     hasStalePersistedUser ||
     (status === 'authenticated' && !!userId && isLoading && !data) ||
-    activeGroupMissingFromFreshGroups;
+    activeGroupMissingFromFreshGroups ||
+    isWaitingForFetchedGroupsHydration;
   useGlobalLoading(isUserDataLoading, { priority: 90 });
 
   if (isUserDataLoading) {
@@ -182,18 +176,42 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
     return null;
   }
 
+  if (status === 'authenticated' && !activeGroup) {
+    return (
+      <main className="mx-auto w-full max-w-lg p-6">
+        <ErrorState
+          title={
+            error ? 'Could not load your account' : 'No workspace available'
+          }
+          description={
+            error
+              ? 'Try loading your account again.'
+              : 'You need access to a workspace to use this page.'
+          }
+          retryAction={{
+            label: 'Try again',
+            onClick: () => void mutate().catch(() => undefined),
+          }}
+        />
+        <div className="mt-3 flex justify-center">
+          <Button type="button" variant="text" onClick={() => void logout()}>
+            Sign out
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   const canLoadAqiConfig = Boolean(
     status === 'authenticated' &&
-      userId &&
-      data &&
-      !isLoading &&
-      !error &&
-      !activeGroupMissingFromFreshGroups
+    userId &&
+    data &&
+    !isLoading &&
+    !error &&
+    !activeGroupMissingFromFreshGroups
   );
 
   return (
-    <AqiConfigProvider enabled={canLoadAqiConfig}>
-      {children}
-    </AqiConfigProvider>
+    <AqiConfigProvider enabled={canLoadAqiConfig}>{children}</AqiConfigProvider>
   );
 }

@@ -4,7 +4,7 @@ rollingUpdate:
   maxUnavailable: 1
 image:
   repository: airqoacr.azurecr.io/airqo-stage-nexus
-  tag: stage-4d78ea94-1796191172
+  tag: stage-7347279c-1796241598
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''

@@ -39,11 +39,17 @@ const flushPendingQueue = (authHeader: string | null, err: unknown = null) => {
   _pendingQueue = [];
 };
 
+class SessionRefreshRejected extends Error {
+  constructor(readonly matchesToken: (token: string | null) => boolean) {
+    super('The API rejected the session refresh');
+  }
+}
+
 const _refreshAuthToken = async (): Promise<{
   token: string;
   expiresIn?: number;
 }> => {
-  const session = await getSession();
+  const session = await getSession({ broadcast: false });
   const currentToken = normalizeOAuthAccessToken(
     (session as { accessToken?: string })?.accessToken || ''
   );
@@ -53,14 +59,22 @@ const _refreshAuthToken = async (): Promise<{
   }
 
   const refreshUrl = buildServerApiUrl('/users/token/refresh');
-  const response = await axios.post(
-    refreshUrl,
-    {},
-    {
-      timeout: DEFAULT_REQUEST_TIMEOUT_MS,
-      headers: { Authorization: `JWT ${currentToken}` },
-    }
-  );
+  const response = await axios
+    .post(
+      refreshUrl,
+      {},
+      {
+        timeout: DEFAULT_REQUEST_TIMEOUT_MS,
+        headers: { Authorization: `JWT ${currentToken}` },
+      }
+    )
+    .catch(error => {
+      const status = axios.isAxiosError(error) && error.response?.status;
+      if (status === 401 || status === 403) {
+        throw new SessionRefreshRejected(token => token === currentToken);
+      }
+      throw error;
+    });
 
   const newToken = normalizeOAuthAccessToken(response.data?.token ?? '');
   if (!response.data?.success || !newToken) {
@@ -153,10 +167,11 @@ interface RequestConfigWithMetadata extends InternalAxiosRequestConfig {
   suppressErrorLogging?: boolean;
 }
 
-interface UnauthorizedEventDetail {
+export interface UnauthorizedEventDetail {
   status: number;
   message: string;
   url?: string;
+  refreshRejectedFor?: (token: string | null) => boolean;
 }
 
 declare global {
@@ -199,18 +214,25 @@ const safeStringify = (obj: unknown, maxLength = 1000): string => {
   }
 };
 
-const dispatchUnauthorizedEvent = (detail: UnauthorizedEventDetail) => {
+const dispatchUnauthorizedEvent = (
+  detail: UnauthorizedEventDetail,
+  refreshError?: unknown
+) => {
   if (typeof window === 'undefined') {
     return;
   }
 
   const now = Date.now();
   const lastEventAt = window.__airqoUnauthorizedEventLastAt || 0;
-  if (now - lastEventAt < UNAUTHORIZED_EVENT_COOLDOWN_MS) {
+  const rejectedRefresh = refreshError instanceof SessionRefreshRejected;
+  if (!rejectedRefresh && now - lastEventAt < UNAUTHORIZED_EVENT_COOLDOWN_MS) {
     return;
   }
 
   window.__airqoUnauthorizedEventLastAt = now;
+  if (rejectedRefresh) {
+    detail.refreshRejectedFor = refreshError.matchesToken;
+  }
   window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT_NAME, { detail }));
 };
 
@@ -329,7 +351,7 @@ export class ApiClient {
           let token = readAuthorizationToken(headers);
 
           if (!token) {
-            const session = await getSession();
+            const session = await getSession({ broadcast: false });
             token = normalizeOAuthAccessToken(
               (session as { accessToken?: string })?.accessToken || ''
             );
@@ -344,11 +366,14 @@ export class ApiClient {
               const authHeader = await this.refreshAuthHeader();
               headers.set('Authorization', authHeader);
             } catch (refreshError) {
-              dispatchUnauthorizedEvent({
-                status: 401,
-                message: 'Session refresh failed',
-                url: config.url,
-              });
+              dispatchUnauthorizedEvent(
+                {
+                  status: 401,
+                  message: 'Session refresh failed',
+                  url: config.url,
+                },
+                refreshError
+              );
               return Promise.reject(refreshError);
             }
           }
@@ -395,6 +420,13 @@ export class ApiClient {
         return response;
       },
       async error => {
+        // Proactive refresh already dispatched the token-scoped unauthorized
+        // event in the request interceptor. This is an auth rejection, not a
+        // failed API request or a network outage.
+        if (error instanceof SessionRefreshRejected) {
+          return Promise.reject(error);
+        }
+
         const errorConfig = error.config as RequestConfigWithMetadata;
         const duration = errorConfig?.metadata?.startTime
           ? Date.now() - errorConfig.metadata.startTime
@@ -506,16 +538,19 @@ export class ApiClient {
 
             // Retry the original request with the new token
             return this.client(originalRequest);
-          } catch {
+          } catch (refreshError) {
             logger.warn('Unauthorized API access', {
               ...errorContext,
               message: 'Silent token refresh failed',
             });
-            dispatchUnauthorizedEvent({
-              status: error.response?.status ?? 401,
-              message: error.response?.statusText || 'unauthorized',
-              url: error.config?.url,
-            });
+            dispatchUnauthorizedEvent(
+              {
+                status: error.response?.status ?? 401,
+                message: error.response?.statusText || 'unauthorized',
+                url: error.config?.url,
+              },
+              refreshError
+            );
             return Promise.reject(error);
           }
         } else if (error.response?.status === 403) {
