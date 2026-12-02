@@ -6,6 +6,7 @@ import {
   getSession,
   signIn,
 } from 'next-auth/react';
+import type { Session } from 'next-auth';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useSelector } from 'react-redux';
@@ -39,12 +40,8 @@ import {
 import {
   clearBackendOAuthSignedOutFlag,
   consumeOAuthTokenHandoffFromUrl,
-  buildSessionFromProfile,
   setLastUsedOAuthProvider,
   normalizeOAuthAccessToken,
-  type BackendOAuthSession,
-  shouldSkipBackendOAuthBootstrap,
-  verifyBackendOAuthSession,
 } from '@/shared/lib/oauth-session';
 import { useUserActions } from '@/shared/hooks';
 import { GroupSwitchOverlay } from '@/shared/components/ui/group-switch-overlay';
@@ -58,6 +55,7 @@ import {
   findGroupByOrgPathSlug,
 } from '@/shared/lib/org-slug';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
+import type { UnauthorizedEventDetail } from '@/shared/services/apiClient';
 
 // Component to guard and redirect based on active group for all pages
 function ActiveGroupGuard({ children }: { children: React.ReactNode }) {
@@ -208,12 +206,10 @@ function ActiveGroupGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-const UNAUTHORIZED_WINDOW_MS = 30000;
-const UNAUTHORIZED_THRESHOLD = 3;
 const ACCOUNT_DELETION_TTL_MS = 5 * 60 * 1000;
 const ACCOUNT_DELETION_USER_IDENTIFIER_KEY = 'account_deleted_user_identifier';
-const NEXTAUTH_SESSION_RETRY_DELAY_MS = 150;
-const NEXTAUTH_SESSION_RETRY_ATTEMPTS = 8;
+const NEXTAUTH_SESSION_RETRY_DELAYS_MS = [0, 250, 500];
+const NEXTAUTH_SESSION_TIMEOUT_MS = 15_000;
 
 const getSessionCacheScope = (session: unknown): string | null => {
   const user = (session as { user?: { _id?: string; email?: string } })?.user;
@@ -276,31 +272,43 @@ const isPermissionScopedUnauthorizedPath = (url?: string): boolean => {
 
 const waitForNextAuthSession = async (
   shouldContinue: () => boolean,
-  expectedAccessToken?: string | null,
-  attempts = NEXTAUTH_SESSION_RETRY_ATTEMPTS,
-  delayMs = NEXTAUTH_SESSION_RETRY_DELAY_MS
+  expectedAccessToken: string | null
 ) => {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const session = await getSession();
-    const sessionAccessToken = getSessionAccessTokenFromSession(session);
-    const hasExpectedSession =
-      session?.user &&
-      (!expectedAccessToken || sessionAccessToken === expectedAccessToken);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    NEXTAUTH_SESSION_TIMEOUT_MS
+  );
 
-    if (hasExpectedSession) {
-      return session;
+  try {
+    for (const retryDelay of NEXTAUTH_SESSION_RETRY_DELAYS_MS) {
+      if (retryDelay) {
+        await new Promise<void>(resolve =>
+          window.setTimeout(resolve, retryDelay)
+        );
+      }
+      if (!shouldContinue() || controller.signal.aborted) return null;
+
+      // Retry only a successful read that has not observed the new cookie yet.
+      const response = await fetch('/api/auth/session', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!response.ok) return null;
+      const session = (await response.json()) as Session | null;
+      if (
+        session?.user &&
+        getSessionAccessTokenFromSession(session) === expectedAccessToken
+      ) {
+        return session;
+      }
     }
-
-    if (attempt === attempts - 1 || !shouldContinue()) {
-      break;
-    }
-
-    await new Promise<void>(resolve => {
-      window.setTimeout(resolve, delayMs);
-    });
+    return null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
   }
-
-  return null;
 };
 
 function AuthScopedCacheProviders({ children }: { children: React.ReactNode }) {
@@ -346,7 +354,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   const isHandlingUnauthorizedRef = useRef(false);
   const hasHandledUnauthorizedRef = useRef(false);
   const hasStartedLogoutRef = useRef(false);
-  const unauthorizedStatsRef = useRef({ count: 0, lastAt: 0 });
+  const hasRedirectedToLoginRef = useRef(false);
 
   const isPublicRoute = isPublicAuthRoute(pathname);
   const callbackUrl = normalizeCallbackUrl(searchParams.get('callbackUrl'));
@@ -375,7 +383,8 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
 
   const getCurrentSessionUserIdentifier = useCallback((): string | null => {
     const currentUser = session?.user as
-      { _id?: string; id?: string; email?: string } | undefined;
+      | { _id?: string; id?: string; email?: string }
+      | undefined;
     // Check both _id and id — vertex sets account_deleted_user_identifier with id
     const userId =
       (typeof currentUser?._id === 'string' && currentUser._id.trim()) ||
@@ -397,11 +406,19 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   }, [session?.user]);
 
   const resetUnauthorizedTracking = useCallback(() => {
-    unauthorizedStatsRef.current = { count: 0, lastAt: 0 };
     hasHandledUnauthorizedRef.current = false;
     isHandlingUnauthorizedRef.current = false;
     hasStartedLogoutRef.current = false;
+    hasRedirectedToLoginRef.current = false;
   }, []);
+
+  const redirectToLogin = useCallback(() => {
+    if (hasRedirectedToLoginRef.current || isLoggingOut) return;
+
+    hasRedirectedToLoginRef.current = true;
+    clearCachedSessionAccessToken();
+    redirectWithReload(protectedRouteLoginUrl);
+  }, [isLoggingOut, protectedRouteLoginUrl]);
 
   const executeLogout = useCallback(
     async (toastConfig?: {
@@ -530,7 +547,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', handleCrossTabLogout);
   }, [isLoggingOut, logout, status]);
 
-  // Cross-tab login propagation: when another tab/app logs in, refresh session
+  // NextAuth's update() exits early when its local session is null.
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -538,29 +555,32 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
       if (
         event.key === CROSS_TAB_LOGIN_KEY &&
         event.newValue &&
-        status !== 'authenticated' &&
+        !session?.user &&
         !isLoggingOut
       ) {
-        logger.info('Cross-tab login detected, refreshing session');
-        update().catch(() => {
-          // Transient network error — session will be revalidated on next focus/navigation
-        });
+        void getSession({ broadcast: false })
+          .then(freshSession => {
+            if (freshSession?.user) window.location.reload();
+          })
+          .catch(() => {
+            // The next navigation will read the session again.
+          });
       }
     };
 
     window.addEventListener('storage', handleCrossTabLogin);
     return () => window.removeEventListener('storage', handleCrossTabLogin);
-  }, [status, isLoggingOut, update]);
+  }, [session?.user, isLoggingOut]);
 
   // Listen for unauthorized events from API client
   const handleUnauthorized = useCallback(
     async (event: Event) => {
-      const customEvent = event as CustomEvent;
-      const { url } = (customEvent.detail as { url?: string }) || {};
+      const { url, refreshRejectedFor } =
+        (event as CustomEvent<UnauthorizedEventDetail>).detail ?? {};
 
       // Some endpoints can return 401 for permission-scoped resources without
       // indicating an expired session; avoid triggering global auth handling.
-      if (isPermissionScopedUnauthorizedPath(url)) {
+      if (!refreshRejectedFor && isPermissionScopedUnauthorizedPath(url)) {
         logger.info(
           '401 on permission-scoped API endpoint; skipping global logout handling',
           { url }
@@ -587,43 +607,22 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Check if session is expired before logging out.
-        await update();
-
-        const freshSession = await getSession();
-        if (freshSession && freshSession.user) {
-          logger.warn(
-            '401 received but session is valid - likely permissions issue or account deleted'
-          );
-
-          const now = Date.now();
-          const lastAt = unauthorizedStatsRef.current.lastAt;
-          const withinWindow = now - lastAt < UNAUTHORIZED_WINDOW_MS;
-          unauthorizedStatsRef.current.count = withinWindow
-            ? unauthorizedStatsRef.current.count + 1
-            : 1;
-          unauthorizedStatsRef.current.lastAt = now;
-
-          if (unauthorizedStatsRef.current.count >= UNAUTHORIZED_THRESHOLD) {
-            logger.warn(
-              'Multiple 401s with valid session - possible account deletion, logging out...'
-            );
-            executeLogout({
-              title: 'Access Denied',
-              description: 'Your access has been revoked. Please log in again.',
-              duration: 5000,
-            });
-          }
+        const freshSession = await getSession({ broadcast: false });
+        if (!freshSession?.user) {
+          redirectToLogin();
           return;
         }
 
-        // Session is expired.
-        logger.info('Session expired, logging out...');
-        executeLogout({
-          title: 'Session Expired',
-          description: 'Your session has expired. Please log in again.',
-          duration: 5000,
-        });
+        // A rejection is terminal only if it applies to the current token.
+        // Another tab may already have refreshed it.
+        if (
+          refreshRejectedFor?.(getSessionAccessTokenFromSession(freshSession))
+        ) {
+          await executeLogout({
+            title: 'Session Expired',
+            description: 'Please sign in again to continue.',
+          });
+        }
       } catch (error) {
         const safeError = sanitizeErrorForLogging(error);
         console.error('Error handling unauthorized event:', {
@@ -631,7 +630,6 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
           name: safeError.name,
           status: safeError.status,
         });
-        executeLogout();
       } finally {
         isHandlingUnauthorizedRef.current = false;
       }
@@ -641,7 +639,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
       executeLogout,
       isLoggingOut,
       isPublicRoute,
-      update,
+      redirectToLogin,
     ]
   );
 
@@ -697,7 +695,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   }, [update]);
 
   useEffect(() => {
-    if (status !== 'authenticated' || !isPublicRoute) {
+    if (status !== 'authenticated' || !session?.user || !isPublicRoute) {
       return;
     }
 
@@ -728,59 +726,57 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
     }
 
     redirectWithReload('/user/home');
-  }, [status, isPublicRoute, activeGroup, pathname, callbackUrl]);
+  }, [
+    status,
+    session?.user,
+    isPublicRoute,
+    activeGroup,
+    pathname,
+    callbackUrl,
+  ]);
 
   useEffect(() => {
-    if (status === 'authenticated') {
+    if (status === 'authenticated' && session?.user) {
       resetUnauthorizedTracking();
     }
-  }, [resetUnauthorizedTracking, status]);
+  }, [resetUnauthorizedTracking, session?.user, status]);
 
-  // Detect invalid sessions (authenticated but no user data).
-  // The session callback returns { user: null } when the access token is expired
-  // for non-JWT opaque tokens. NextAuth still reports status 'authenticated' for
-  // this shape, so we must explicitly detect it and trigger logout.
+  // NextAuth can produce an empty session on a failed fetch as well as on
+  // expiry. Treat it as a local navigation decision, never as explicit logout.
   useEffect(() => {
     if (
-      status === 'authenticated' &&
-      session &&
-      !session.user &&
+      status !== 'loading' &&
+      !session?.user &&
       !isPublicRoute &&
-      !isLoggingOut &&
       !hasStartedLogoutRef.current
     ) {
-      logger.warn(
-        'Session has no user data (likely expired token), logging out'
-      );
-      hasStartedLogoutRef.current = true;
-      logout();
+      redirectToLogin();
     }
-  }, [status, session, isPublicRoute, isLoggingOut, logout]);
-
-  // Logout when status becomes unauthenticated on protected routes
-  // But skip if we're already logging out or if logout has already started.
-  useEffect(() => {
-    if (
-      status === 'unauthenticated' &&
-      !isPublicRoute &&
-      !isLoggingOut &&
-      !hasStartedLogoutRef.current
-    ) {
-      logger.info('Status unauthenticated on protected route, logging out');
-      hasStartedLogoutRef.current = true;
-      logout();
-    }
-  }, [status, isPublicRoute, logout, isLoggingOut]);
+  }, [status, session?.user, isPublicRoute, redirectToLogin]);
 
   const isAuthLoading =
     !isPublicRoute &&
     (status === 'loading' ||
       !session ||
       (status === 'authenticated' && !session.user));
-  useGlobalLoading(isAuthLoading, { priority: 90, delayMs: 0 });
+  const isCheckingLoginSession =
+    isPublicRoute && pathname === '/user/login' && status === 'loading';
+  const isRedirectingAuthenticatedUser =
+    isPublicRoute &&
+    status === 'authenticated' &&
+    Boolean(session?.user) &&
+    !isAuthenticatedAccessiblePublicRoute(pathname);
+  useGlobalLoading(
+    isAuthLoading || isCheckingLoginSession || isRedirectingAuthenticatedUser,
+    {
+      priority: 90,
+      delayMs: isCheckingLoginSession ? 150 : 0,
+    }
+  );
 
   // For public routes, allow rendering even if unauthenticated
   if (isPublicRoute) {
+    if (isCheckingLoginSession || isRedirectingAuthenticatedUser) return null;
     return <>{children}</>;
   }
 
@@ -801,11 +797,14 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isPublicRoute = isPublicAuthRoute(pathname);
+  const isLoginRoute = pathname === '/user/login';
+  // Let NextAuth check a shared cookie before the login page treats the user
+  // as unauthenticated.
   const [bootstrapSession, setBootstrapSession] = useState<
-    BackendOAuthSession | null | undefined
+    Session | null | undefined
   >(isPublicRoute ? null : undefined);
 
-  useGlobalLoading(bootstrapSession === undefined, {
+  useGlobalLoading(bootstrapSession === undefined && !isLoginRoute, {
     priority: 100,
     delayMs: 0,
   });
@@ -821,7 +820,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const currentSearch =
       typeof window !== 'undefined' ? window.location.search : '';
     const currentUrl = `${currentPathname || '/user/home'}${currentSearch}`;
-    const isCurrentPublicRoute = isPublicAuthRoute(currentPathname);
+    if (currentPathname === '/user/login') return;
 
     const bootstrap = async () => {
       try {
@@ -850,13 +849,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               provider: oauthTokenHandoff.provider,
               error: signInResult.error,
             });
-          } else {
-            // Signal other tabs/apps that login occurred via OAuth
-            try {
-              localStorage.setItem(CROSS_TAB_LOGIN_KEY, String(Date.now()));
-            } catch {
-              // Ignore storage errors
-            }
           }
         }
 
@@ -865,7 +857,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               () => isMounted,
               normalizedOAuthHandoffToken
             )
-          : await getSession();
+          : await getSession({ broadcast: false });
         if (!isMounted) return;
 
         if (nextAuthSession?.user) {
@@ -878,32 +870,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setLastUsedOAuthProvider(oauthTokenHandoff.provider);
           }
 
-          setBootstrapSession(nextAuthSession as BackendOAuthSession);
+          if (oauthTokenHandoff) {
+            try {
+              localStorage.setItem(CROSS_TAB_LOGIN_KEY, String(Date.now()));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+
+          setBootstrapSession(nextAuthSession);
           return;
         }
 
         clearCachedSessionAccessToken();
-
-        if (shouldSkipBackendOAuthBootstrap()) {
-          setBootstrapSession(null);
-          return;
-        }
-
-        if (isCurrentPublicRoute) {
-          // No existing session found — show login/register page.
-          setBootstrapSession(null);
-          return;
-        }
-
-        const backendProfile = await verifyBackendOAuthSession();
-        if (!isMounted) return;
-
-        if (backendProfile) {
-          setCachedSessionAccessToken(backendProfile.accessToken);
-          clearBackendOAuthSignedOutFlag();
-          setBootstrapSession(buildSessionFromProfile(backendProfile));
-          return;
-        }
 
         setBootstrapSession(null);
       } catch (error) {
@@ -922,11 +901,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  if (bootstrapSession === undefined) return null;
+  if (bootstrapSession === undefined && !isLoginRoute) return null;
 
   return (
     <SessionProvider
-      session={bootstrapSession}
+      // Undefined keeps NextAuth in its initial session-loading state.
+      session={isLoginRoute ? undefined : bootstrapSession}
       refetchOnWindowFocus
       refetchInterval={0}
     >
