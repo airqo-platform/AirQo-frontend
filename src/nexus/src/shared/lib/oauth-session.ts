@@ -94,10 +94,29 @@ export const resolveOAuthRedirectAfterUrl = (
     : `/${targetPath}`;
 
   try {
-    return new URL(normalizedTargetPath, window.location.origin).toString();
+    const redirectOrigin = normalizeOAuthRedirectOrigin(window.location.origin);
+    return new URL(normalizedTargetPath, redirectOrigin).toString();
   } catch {
     return null;
   }
+};
+
+export const normalizeOAuthRedirectOrigin = (origin: string): string => {
+  const url = new URL(origin);
+  const localHosts = new Set(['127.0.0.1', '[::1]']);
+
+  if (url.protocol === 'http:' && localHosts.has(url.hostname.toLowerCase())) {
+    url.hostname = 'localhost';
+  }
+
+  return url.origin;
+};
+
+export const resolveOAuthHandoffRedirectUrl = (
+  callbackUrl: string
+): string | null => {
+  const callbackPath = `/oauth/callback?callbackUrl=${encodeURIComponent(callbackUrl)}`;
+  return resolveOAuthRedirectAfterUrl(callbackPath);
 };
 
 export const normalizeOAuthAccessToken = (token: string): string => {

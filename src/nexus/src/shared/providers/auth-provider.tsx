@@ -56,6 +56,7 @@ import {
 } from '@/shared/lib/org-slug';
 import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 import type { UnauthorizedEventDetail } from '@/shared/services/apiClient';
+import { waitForNextAuthSession } from '@/shared/lib/wait-for-next-auth-session';
 
 // Component to guard and redirect based on active group for all pages
 function ActiveGroupGuard({ children }: { children: React.ReactNode }) {
@@ -208,8 +209,6 @@ function ActiveGroupGuard({ children }: { children: React.ReactNode }) {
 
 const ACCOUNT_DELETION_TTL_MS = 5 * 60 * 1000;
 const ACCOUNT_DELETION_USER_IDENTIFIER_KEY = 'account_deleted_user_identifier';
-const NEXTAUTH_SESSION_RETRY_DELAYS_MS = [0, 250, 500];
-const NEXTAUTH_SESSION_TIMEOUT_MS = 15_000;
 
 const getSessionCacheScope = (session: unknown): string | null => {
   const user = (session as { user?: { _id?: string; email?: string } })?.user;
@@ -268,47 +267,6 @@ const isPermissionScopedUnauthorizedPath = (url?: string): boolean => {
     matchesPermissionScopedPath(normalizedPath, '/devices/readings/map') ||
     matchesPermissionScopedPath(normalizedPath, '/analytics/data-download')
   );
-};
-
-const waitForNextAuthSession = async (
-  shouldContinue: () => boolean,
-  expectedAccessToken: string | null
-) => {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(
-    () => controller.abort(),
-    NEXTAUTH_SESSION_TIMEOUT_MS
-  );
-
-  try {
-    for (const retryDelay of NEXTAUTH_SESSION_RETRY_DELAYS_MS) {
-      if (retryDelay) {
-        await new Promise<void>(resolve =>
-          window.setTimeout(resolve, retryDelay)
-        );
-      }
-      if (!shouldContinue() || controller.signal.aborted) return null;
-
-      // Retry only a successful read that has not observed the new cookie yet.
-      const response = await fetch('/api/auth/session', {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (!response.ok) return null;
-      const session = (await response.json()) as Session | null;
-      if (
-        session?.user &&
-        getSessionAccessTokenFromSession(session) === expectedAccessToken
-      ) {
-        return session;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(timeout);
-  }
 };
 
 function AuthScopedCacheProviders({ children }: { children: React.ReactNode }) {
@@ -798,11 +756,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isPublicRoute = isPublicAuthRoute(pathname);
   const isLoginRoute = pathname === '/user/login';
+  const isOAuthCallbackRoute = pathname === '/oauth/callback';
   // Let NextAuth check a shared cookie before the login page treats the user
   // as unauthenticated.
   const [bootstrapSession, setBootstrapSession] = useState<
     Session | null | undefined
-  >(isPublicRoute ? null : undefined);
+  >(isPublicRoute && !isOAuthCallbackRoute ? null : undefined);
 
   useGlobalLoading(bootstrapSession === undefined && !isLoginRoute, {
     priority: 100,
@@ -849,6 +808,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               provider: oauthTokenHandoff.provider,
               error: signInResult.error,
             });
+            setBootstrapSession(null);
+            return;
           }
         }
 

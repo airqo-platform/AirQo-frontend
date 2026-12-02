@@ -42,7 +42,9 @@ loadEnvConfig(projectRoot);
 
 const configuredHostname = process.env.HOSTNAME?.trim();
 
-selectStandaloneHostname(configuredHostname)
+selectStandaloneHostname(configuredHostname, {
+  authUrl: process.env.NEXTAUTH_URL,
+})
   .then(hostname => {
     const server = spawn(process.execPath, [serverPath], {
       cwd: projectRoot,

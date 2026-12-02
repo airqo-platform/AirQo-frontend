@@ -76,10 +76,27 @@ function supportsIpv6() {
 
 async function selectStandaloneHostname(
   configuredHostname,
-  { canBindIpv6 = supportsIpv6, resolveHostname = lookupHostname } = {}
+  { canBindIpv6 = supportsIpv6, resolveHostname = lookupHostname, authUrl } = {}
 ) {
-  const configured =
+  let configured =
     typeof configuredHostname === 'string' ? configuredHostname.trim() : '';
+
+  if (!configured && typeof authUrl === 'string' && authUrl.trim()) {
+    try {
+      let authHost = new URL(authUrl).hostname.toLowerCase();
+      if (authHost.startsWith('[') && authHost.endsWith(']')) {
+        authHost = authHost.slice(1, -1);
+      }
+
+      if (isIP(authHost) && isLoopbackAddress(authHost)) {
+        configured = authHost;
+      } else if (isLoopbackHostname(normalizeHostname(authHost))) {
+        configured = 'localhost';
+      }
+    } catch {
+      // Ignore invalid auth URLs and keep the normal wildcard fallback.
+    }
+  }
 
   if (configured && isIP(configured)) {
     return configured;

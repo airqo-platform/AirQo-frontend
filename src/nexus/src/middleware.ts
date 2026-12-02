@@ -1,25 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
+import { shouldUseSecureAuthCookies } from './shared/lib/auth-cookie-domain';
 
 const isProduction = process.env.NODE_ENV === 'production';
-const sessionCookieName = isProduction
+const useSecureCookies = shouldUseSecureAuthCookies(
+  isProduction,
+  process.env.NEXTAUTH_URL
+);
+const sessionCookieName = useSecureCookies
   ? '__Secure-next-auth.session-token'
   : 'next-auth.session-token';
-const oauthHandoffProviders = new Set([
-  'google',
-  'github',
-  'linkedin',
-  'twitter',
-]);
-
-const hasOAuthHandoffMarker = (req: NextRequest): boolean => {
-  const provider = req.nextUrl.searchParams
-    .get('success')
-    ?.trim()
-    .toLowerCase();
-
-  return Boolean(provider && oauthHandoffProviders.has(provider));
-};
 
 const hasUsableAccessToken = (sessionToken: unknown): boolean => {
   if (!sessionToken || typeof sessionToken !== 'object') return false;
@@ -71,7 +61,7 @@ export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const isLoginRoute = pathname === '/user/login';
 
-  if (pathname === '/') {
+  if (pathname === '/' || pathname === '/oauth/callback') {
     return NextResponse.next();
   }
 
@@ -103,13 +93,6 @@ export default async function middleware(req: NextRequest) {
 
   if (isRscFlight) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  // The OAuth token is returned in the URL fragment, which is not sent with
-  // the request. Let the client auth bootstrap exchange recognized provider
-  // handoffs before redirecting unauthenticated page requests to sign-in.
-  if (hasOAuthHandoffMarker(req)) {
-    return NextResponse.next();
   }
 
   const signInUrl = new URL('/user/login', req.url);

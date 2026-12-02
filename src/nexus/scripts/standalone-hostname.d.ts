@@ -6,6 +6,7 @@ type ResolvedHostnameAddress = {
 type SelectStandaloneHostnameOptions = {
   canBindIpv6?: () => Promise<boolean>;
   resolveHostname?: (hostname: string) => Promise<ResolvedHostnameAddress[]>;
+  authUrl?: string;
 };
 
 export function selectStandaloneHostname(
