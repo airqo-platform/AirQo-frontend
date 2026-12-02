@@ -62,16 +62,16 @@ See `.env.example` for the full list.
 
 ## Scripts
 
-| Command              | Description                  |
-| -------------------- | ---------------------------- |
-| `yarn dev`           | Start development server     |
-| `yarn build`         | Production build             |
-| `yarn start`         | Start production server      |
-| `yarn lint`          | Run ESLint                   |
-| `yarn format`        | Format with Prettier         |
-| `yarn test`          | Run unit tests               |
-| `yarn test:coverage` | Run unit tests with coverage |
-| `yarn test:e2e`      | Run Playwright e2e tests     |
+| Command              | Description                                                   |
+| -------------------- | ------------------------------------------------------------- |
+| `yarn dev`           | Start development server                                      |
+| `yarn build`         | Create the production build; does not start a server          |
+| `yarn start`         | Serve the production build (default: `http://localhost:3000`) |
+| `yarn lint`          | Run ESLint                                                    |
+| `yarn format`        | Format with Prettier                                          |
+| `yarn test`          | Run unit tests                                                |
+| `yarn test:coverage` | Run unit tests with coverage                                  |
+| `yarn test:e2e`      | Run Playwright e2e tests                                      |
 
 ## Project Structure
 

@@ -1,25 +1,13 @@
 import React from 'react';
-import { Metadata } from 'next';
 import { ProfilePage } from '@/modules/user-profile';
+import { createRouteMetadata } from '@/shared/lib/metadata';
 
-export const metadata: Metadata = {
+export const metadata = createRouteMetadata({
   title: 'User Profile',
   description:
-    'Manage your AirQo account settings, profile information, security, and preferences.',
-  openGraph: {
-    title: 'User Profile | AirQo Nexus',
-    description:
-      'Manage your AirQo account settings, profile information, security, and preferences.',
-    images: [
-      {
-        url: '/images/illustration.jpg',
-        width: 1200,
-        height: 630,
-        alt: 'AirQo Nexus - User Profile',
-      },
-    ],
-  },
-};
+    'Manage your AirQo Nexus account details, security settings, and preferences.',
+  noIndex: true,
+});
 
 const Page = () => {
   return <ProfilePage />;

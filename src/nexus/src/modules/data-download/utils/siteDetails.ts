@@ -39,6 +39,14 @@ export const normalizeSiteNameForSlug = (name: string): string =>
 export const toSiteSlug = (name: string): string =>
   normalizeSiteNameForSlug(name) || 'location';
 
+/** Human-readable fallback for an id-backed route before site metadata loads. */
+export const displayNameFromSiteSlug = (slug: string): string =>
+  slug
+    .split('-')
+    .filter(Boolean)
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+
 /** Case/separator-insensitive comparison between a slug and a display name. */
 export const siteSlugMatches = (slug: string, name: string): boolean =>
   normalizeSiteNameForSlug(name) === slug;

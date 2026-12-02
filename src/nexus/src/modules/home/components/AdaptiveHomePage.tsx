@@ -82,10 +82,8 @@ export default function AdaptiveHomePage() {
     router.push(href);
   };
 
-  const showUpdatesSkeleton =
-    !experience.isLoading && experience.updatesLoading;
+  const showUpdatesSkeleton = experience.updatesLoading;
   const showUpdatesCards =
-    !experience.isLoading &&
     !experience.updatesLoading &&
     Boolean(experience.activeComparison) &&
     experience.locationUpdates.length > 0;
@@ -262,84 +260,82 @@ export default function AdaptiveHomePage() {
         </div>
       </section>
 
-      {!experience.isLoading && (
-        <section aria-labelledby="updates-heading" className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className="inline-block h-5 w-1 shrink-0 rounded-full bg-primary"
-              />
-              <h2 id="updates-heading" className="text-xl font-medium">
-                Updates from your places
-              </h2>
-            </div>
-            {!showUpdatesEmpty && (
-              <Button
-                variant="text"
-                size="sm"
-                path={READINGS_HREF}
-                onClick={() =>
-                  capturePostHogEvent(posthog, 'home_action_selected', {
-                    action_type: 'view-all-comparisons',
-                    experience_mode: experience.mode,
-                  })
-                }
-                showTextOnMobile
-              >
-                View all
-              </Button>
-            )}
+      <section aria-labelledby="updates-heading" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-block h-5 w-1 shrink-0 rounded-full bg-primary"
+            />
+            <h2 id="updates-heading" className="text-xl font-medium">
+              Updates from your places
+            </h2>
           </div>
-
-          {showUpdatesSkeleton ? (
-            <div
-              role="status"
-              aria-label="Loading place updates"
-              className="space-y-3"
+          {!showUpdatesEmpty && (
+            <Button
+              variant="text"
+              size="sm"
+              path={READINGS_HREF}
+              onClick={() =>
+                capturePostHogEvent(posthog, 'home_action_selected', {
+                  action_type: 'view-all-comparisons',
+                  experience_mode: experience.mode,
+                })
+              }
+              showTextOnMobile
             >
-              <div className="grid gap-3 md:grid-cols-3">
-                {[0, 1, 2].map(item => (
-                  <div
-                    key={item}
-                    className="h-24 animate-pulse rounded-md bg-muted motion-reduce:animate-none"
-                  />
-                ))}
-              </div>
-            </div>
-          ) : showUpdatesCards ? (
+              View all
+            </Button>
+          )}
+        </div>
+
+        {showUpdatesSkeleton ? (
+          <div
+            role="status"
+            aria-label="Loading place updates"
+            className="space-y-3"
+          >
             <div className="grid gap-3 md:grid-cols-3">
-              {experience.locationUpdates.map((location, index) => (
-                <PlaceUpdateCard
-                  key={`${location.name}-${index}`}
-                  location={location}
-                  onOpen={() =>
-                    capturePostHogEvent(posthog, 'home_action_selected', {
-                      action_type: 'place-update',
-                      experience_mode: experience.mode,
-                    })
-                  }
+              {[0, 1, 2].map(item => (
+                <div
+                  key={item}
+                  className="h-24 animate-pulse rounded-md bg-muted motion-reduce:animate-none"
                 />
               ))}
             </div>
-          ) : (
-            <EmptyState
-              compact
-              title="No saved locations yet"
-              description="Save the locations you care about and their latest readings will show up here."
-              action={{
-                label: 'Compare places',
-                onClick: () =>
-                  navigate(
-                    READINGS_HREF,
-                    'home_action_selected',
-                    'empty-state-comparisons'
-                  ),
-              }}
-            />
-          )}
-        </section>
-      )}
+          </div>
+        ) : showUpdatesCards ? (
+          <div className="grid gap-3 md:grid-cols-3">
+            {experience.locationUpdates.map((location, index) => (
+              <PlaceUpdateCard
+                key={`${location.name}-${index}`}
+                location={location}
+                onOpen={() =>
+                  capturePostHogEvent(posthog, 'home_action_selected', {
+                    action_type: 'place-update',
+                    experience_mode: experience.mode,
+                  })
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            compact
+            title="No saved locations yet"
+            description="Save the locations you care about and their latest readings will show up here."
+            action={{
+              label: 'Compare places',
+              onClick: () =>
+                navigate(
+                  READINGS_HREF,
+                  'home_action_selected',
+                  'empty-state-comparisons'
+                ),
+            }}
+          />
+        )}
+      </section>
 
       <nav
         aria-label="More ways to get started"

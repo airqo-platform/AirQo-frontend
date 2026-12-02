@@ -43,11 +43,8 @@ export const useUpdateUserDetails = () => {
 export const useUpdatePassword = () => {
   return useSWRMutation(
     'user/update-password',
-    async (
-      key,
-      { arg }: { arg: { userId: string; passwordData: UpdatePasswordRequest } }
-    ) => {
-      return await userService.updatePassword(arg.userId, arg.passwordData);
+    async (key, { arg }: { arg: UpdatePasswordRequest }) => {
+      return await userService.updatePassword(arg);
     }
   );
 };

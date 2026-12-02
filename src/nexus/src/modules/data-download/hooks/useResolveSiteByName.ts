@@ -4,7 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { deviceService } from '@/shared/services/deviceService';
 import { boundedRetryPolicy } from '@/shared/lib/retryPolicy';
 import { getSiteDisplayName, type RawSiteData } from '@/shared/utils/siteUtils';
-import { toSiteSlug, siteSlugMatches } from '../utils/siteDetails';
+import {
+  displayNameFromSiteSlug,
+  toSiteSlug,
+  siteSlugMatches,
+} from '../utils/siteDetails';
 import { fetchAllSitesSummary } from '@/shared/services/siteSummary';
 
 const RESOLVE_STALE_TIME_MS = 1000 * 60 * 30;
@@ -108,10 +112,11 @@ export interface ResolvedSite {
 }
 
 /**
- * Resolves the real site id (and its display name) from the site's display
- * name in the background. When a route site id is available, every remote
- * match is required to have that same id so duplicate display names cannot
- * resolve to the wrong site. Resolution order:
+ * Resolves a site's display name and coordinates from its route slug. When a
+ * route site id is available, use that exact id immediately and enrich it
+ * from local caches only. This avoids making a name-search/fleet request just
+ * to open details for a row that already supplied its authoritative id.
+ * Direct links without an id retain the network resolution order:
  *
  * 1. The slug index (written when the user clicked the row in the explore
  *    table) — instant, exact, zero network.
@@ -143,11 +148,7 @@ export const useResolveSiteByName = (
       if (
         remembered?.siteId &&
         (!normalizedExpectedSiteId ||
-          remembered.siteId === normalizedExpectedSiteId) &&
-        typeof remembered.latitude === 'number' &&
-        Number.isFinite(remembered.latitude) &&
-        typeof remembered.longitude === 'number' &&
-        Number.isFinite(remembered.longitude)
+          remembered.siteId === normalizedExpectedSiteId)
       ) {
         return {
           siteId: remembered.siteId,
@@ -155,6 +156,34 @@ export const useResolveSiteByName = (
           site: null,
           latitude: remembered.latitude,
           longitude: remembered.longitude,
+        };
+      }
+
+      if (normalizedExpectedSiteId) {
+        const cachedSites =
+          queryClient.getQueryData<RawSiteData[]>([...FLEET_SITES_QUERY_KEY]) ??
+          [];
+        const cachedSite = cachedSites.find(
+          site => String(site?._id ?? '') === normalizedExpectedSiteId
+        );
+        if (cachedSite) {
+          const { latitude, longitude } = extractCoordinates(cachedSite);
+          return {
+            siteId: normalizedExpectedSiteId,
+            displayName: getSiteDisplayName(cachedSite),
+            site: cachedSite,
+            latitude,
+            longitude,
+          };
+        }
+
+        // The exact id is enough to render the details page and request its
+        // readings. The slug is only a temporary label until the readings
+        // response supplies the canonical site name.
+        return {
+          siteId: normalizedExpectedSiteId,
+          displayName: displayNameFromSiteSlug(trimmedName),
+          site: null,
         };
       }
 

@@ -314,9 +314,8 @@ describe('useUsageTracking', () => {
     expect(analyticsEvent!.duration_sec).toBeLessThanOrEqual(4);
   });
 
-  it('uses truncated raw pathname as fallback when buildRouteTemplate returns null', async () => {
-    // A path that is too long to template (>300 chars) and has no dynamic
-    // segments — buildRouteTemplate returns null.
+  it('fails closed instead of sending an unusable raw pathname', async () => {
+    // A path that is too long to template (>300 chars) has no safe route key.
     const longPath = '/' + 'segment/'.repeat(50); // ~450 chars
     pathname = longPath;
     routeParams = {};
@@ -329,14 +328,13 @@ describe('useUsageTracking', () => {
       await flushMicrotasks();
     });
 
-    // The previous segment should have been emitted with the truncated path.
+    // The previous segment uses the non-identifying fallback route.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const [, init] = fetchMock.mock.calls[0] as [string, any];
     const body = JSON.parse(init.body as string);
-    // The path should be the truncated raw path, not dropped.
-    expect(body.events[0].path).toBe(longPath.slice(0, 300));
-    expect(body.events[0].path.length).toBeLessThanOrEqual(300);
+    expect(body.events[0].path).toBe('/unresolved');
+    expect(body.events[0].path).not.toContain('segment');
   });
 });
 

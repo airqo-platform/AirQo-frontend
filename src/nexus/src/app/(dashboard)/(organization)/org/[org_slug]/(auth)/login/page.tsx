@@ -27,6 +27,7 @@ import {
   type SupportedSocialAuthProvider,
 } from '@/shared/lib/oauth-session';
 import { setPendingRegistrationEmail } from '@/shared/lib/registration-handoff';
+import { clearPendingAuthAnalytics } from '@/shared/lib/pending-auth-analytics';
 
 export default function OrgLoginPage() {
   const [loading, setLoading] = useState(false);
@@ -124,6 +125,7 @@ export default function OrgLoginPage() {
     setLoading(true);
 
     try {
+      clearPendingAuthAnalytics();
       const res = await signIn('credentials', {
         redirect: false,
         email: data.email,
@@ -141,6 +143,14 @@ export default function OrgLoginPage() {
           errorMessage =
             'Incorrect username or password. Please check your credentials and try again.';
           errorTitle = 'Invalid Credentials';
+        } else if (res.error === 'AuthServiceUnavailable') {
+          errorMessage =
+            'We could not reach the sign-in service. Check your connection and try again.';
+          errorTitle = 'Sign-in temporarily unavailable';
+        } else if (res.error === 'AuthRateLimited') {
+          errorMessage =
+            'There have been too many sign-in attempts. Please wait a moment and try again.';
+          errorTitle = 'Please try again shortly';
         } else if (res.error.includes('incorrect username or password')) {
           errorMessage = 'Incorrect username or password';
           errorTitle = 'Invalid Credentials';
@@ -148,8 +158,6 @@ export default function OrgLoginPage() {
           errorMessage =
             'Service temporarily unavailable. Please try again later.';
           errorTitle = 'Service Unavailable';
-        } else if (res.error !== 'CredentialsSignin') {
-          errorMessage = res.error;
         }
 
         toast.error(errorTitle, errorMessage);

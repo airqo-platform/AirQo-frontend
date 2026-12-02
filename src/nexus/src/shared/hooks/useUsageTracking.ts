@@ -5,14 +5,13 @@ import { usePathname, useParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { resolveSessionAccessToken } from '@/shared/services/sessionAuthToken';
 import { buildBackendApiUrl } from '@/shared/lib/oauth-session';
+import { sanitizeAnalyticsPath } from '@/shared/lib/analytics-route';
 import {
-  buildRouteTemplate,
   clampDuration,
   consumeSessionStartFlag,
   getOrCreateUsageSessionId,
   runUsageFlush,
   sanitizeUsageEvent,
-  USAGE_EVENT_MAX_PATH_LENGTH,
   USAGE_MAX_BATCH_SIZE,
   USAGE_SESSION_ID_KEY,
 } from '@/modules/usage/utils/usageTracking';
@@ -54,25 +53,10 @@ export const useUsageTracking = (): void => {
   const isAuthenticated = status === 'authenticated';
 
   const routePath = useMemo(() => {
-    let templatedPath =
-      pathname !== null && pathname !== undefined
-        ? buildRouteTemplate(
-            pathname,
-            (params ?? {}) as Record<string, string | string[]>
-          )
-        : null;
-
-    // Fallback: when route templating returns null (overlong or otherwise
-    // unusable path), use the raw pathname truncated to the protocol limit.
-    if (
-      !templatedPath &&
-      typeof pathname === 'string' &&
-      pathname.startsWith('/')
-    ) {
-      templatedPath = pathname.slice(0, USAGE_EVENT_MAX_PATH_LENGTH);
-    }
-
-    return templatedPath;
+    return sanitizeAnalyticsPath(
+      pathname,
+      (params ?? {}) as Record<string, string | string[]>
+    );
   }, [pathname, params]);
 
   // Lazily resolve + cache the per-browser-session id (and consume the

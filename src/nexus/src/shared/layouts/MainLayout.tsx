@@ -17,7 +17,7 @@ import { useGlobalLoading } from '@/shared/providers/global-loading-provider';
 import { useUser } from '@/shared/hooks/useUser';
 import { MaintenanceBanner } from '../components';
 import { FeedbackLauncher } from '@/modules/feedback';
-import { AiAssistant } from '@/modules/ai/components/AiAssistant';
+import { LazyAiAssistant } from '@/modules/ai/components/LazyAiAssistant';
 import { useAiAssistantContext } from '@/modules/ai/context/ai-assistant-provider';
 
 interface MainLayoutProps {
@@ -179,7 +179,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             )}
 
             <FeedbackLauncher />
-            <AiAssistant />
+                  <LazyAiAssistant />
           </div>
 
           <GlobalSidebar />

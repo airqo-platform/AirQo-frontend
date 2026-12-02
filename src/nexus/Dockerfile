@@ -4,18 +4,25 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 # Install dependencies
-COPY package.json yarn.lock* ./
-RUN yarn install --frozen-lockfile
+COPY package.json yarn.lock .yarnrc.yml ./
+RUN corepack enable \
+  && corepack prepare yarn@4.18.0 --activate \
+  && yarn install --immutable
 
 
 # Rebuild the source code only when needed
 FROM node:24-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /root/.cache/node/corepack /root/.cache/node/corepack
 COPY . .
 
+RUN corepack enable \
+  && corepack prepare yarn@4.18.0 --activate
+
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN yarn build
+RUN node -e "const { loadEnvConfig } = require('@next/env'); loadEnvConfig(process.cwd()); const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim(); if (!token || !token.startsWith('pk.')) { console.error('Map configuration is missing or invalid for this build.'); process.exit(1); }" \
+  && yarn build
 
 
 # Deployment image, copy all the files and run next

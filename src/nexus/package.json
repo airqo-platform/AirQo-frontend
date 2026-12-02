@@ -2,13 +2,14 @@
   "name": "nexus",
   "version": "3.7.0",
   "private": true,
+  "packageManager": "yarn@4.18.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start-standalone.js",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
     "format": "prettier --write .",

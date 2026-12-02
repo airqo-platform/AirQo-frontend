@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useSession } from 'next-auth/react';
 import ReusableDialog from '@/shared/components/ui/dialog';
 import { Banner, Input, toast } from '@/shared/components/ui';
-import { useSetPassword } from '@/shared/hooks';
+import { useSetPassword, useUser } from '@/shared/hooks';
 import { verifyBackendOAuthSession } from '@/shared/lib/oauth-session';
 import {
   setPasswordSchema,
@@ -15,6 +15,9 @@ import {
 import { PasswordRequirements } from '@/shared/components/ui/password-requirements';
 import { PASSWORD_MAX } from '@/shared/lib/validation-limits';
 import type { AuthMethods } from '@/shared/types/api';
+import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
+
+export const OPEN_SET_PASSWORD_PROMPT_EVENT = 'airqo:set-password-prompt:open';
 
 const DISMISS_STORAGE_KEY_PREFIX = 'airqo:set-password-dismissed:';
 const SET_PASSWORD_PROMPT_DELAY_MS = 5000;
@@ -35,6 +38,7 @@ type SessionRefreshOutcome = 'fresh' | 'fallback' | 'failed';
 const SetPasswordPromptDialog = () => {
   const { data: session, status, update } = useSession();
   const { trigger: setPassword, isMutating } = useSetPassword();
+  const { user } = useUser();
   const [isOpen, setIsOpen] = useState(false);
   const openTimerRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
@@ -47,8 +51,8 @@ const SetPasswordPromptDialog = () => {
     } | null;
   } | null;
 
-  const authMethods = sessionData?.authMethods;
-  const hasAuthMethods = !!authMethods;
+  const authMethods = sessionData?.authMethods ?? user?.authMethods;
+  const hasSessionAuthMethods = !!sessionData?.authMethods;
   const hasPassword = authMethods?.password === true;
   const userId =
     sessionData?.user?._id?.trim() || sessionData?.user?.email?.trim();
@@ -82,12 +86,36 @@ const SetPasswordPromptDialog = () => {
   }, []);
 
   useEffect(() => {
+    const handleOpenRequest = () => {
+      if (status === 'authenticated' && authMethods?.password === false) {
+        if (openTimerRef.current !== null) {
+          window.clearTimeout(openTimerRef.current);
+          openTimerRef.current = null;
+        }
+        setIsOpen(true);
+      }
+    };
+
+    window.addEventListener(OPEN_SET_PASSWORD_PROMPT_EVENT, handleOpenRequest);
+    return () => {
+      window.removeEventListener(
+        OPEN_SET_PASSWORD_PROMPT_EVENT,
+        handleOpenRequest
+      );
+    };
+  }, [authMethods?.password, status]);
+
+  useEffect(() => {
     if (openTimerRef.current) {
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
     }
 
-    if (status !== 'authenticated' || !dismissStorageKey || !hasAuthMethods) {
+    if (
+      status !== 'authenticated' ||
+      !dismissStorageKey ||
+      !hasSessionAuthMethods
+    ) {
       setIsOpen(false);
       return;
     }
@@ -116,7 +144,7 @@ const SetPasswordPromptDialog = () => {
         openTimerRef.current = null;
       }
     };
-  }, [dismissStorageKey, hasAuthMethods, hasPassword, status]);
+  }, [dismissStorageKey, hasPassword, hasSessionAuthMethods, status]);
 
   const closeForNow = () => {
     if (dismissStorageKey) {
@@ -153,7 +181,12 @@ const SetPasswordPromptDialog = () => {
     } catch (error) {
       const errorName = (error as { name?: string })?.name;
       if (errorName !== 'AbortError') {
-        console.warn('Failed to refresh session after setting password', error);
+        const safeError = sanitizeErrorForLogging(error);
+        console.warn('Failed to refresh session after setting password', {
+          code: safeError.code,
+          name: safeError.name,
+          status: safeError.status,
+        });
       }
 
       if (!isMountedRef.current || errorName === 'AbortError') {
@@ -164,9 +197,14 @@ const SetPasswordPromptDialog = () => {
         await update({ authMethods: fallbackAuthMethods });
         return 'fallback';
       } catch (updateError) {
+        const safeError = sanitizeErrorForLogging(updateError);
         console.warn(
           'Failed to apply fallback auth methods after setting password',
-          updateError
+          {
+            code: safeError.code,
+            name: safeError.name,
+            status: safeError.status,
+          }
         );
         return 'failed';
       }

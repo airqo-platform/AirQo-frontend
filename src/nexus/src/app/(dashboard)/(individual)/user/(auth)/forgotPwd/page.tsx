@@ -12,9 +12,26 @@ import {
 } from '@/shared/lib/validators';
 import { EMAIL_MAX } from '@/shared/lib/validation-limits';
 import { useForgotPassword } from '@/shared/hooks/useAuth';
-import { getUserFriendlyErrorMessage } from '@/shared/utils/errorMessages';
 import { Suspense, useState } from 'react';
 import { LoadingState } from '@/shared/components/ui/loading-state';
+import { isAxiosError } from 'axios';
+
+const GENERIC_RESET_REQUEST_MESSAGE =
+  'If an account exists for this email, reset instructions will be sent.';
+
+const isResetServiceUnavailable = (error: unknown): boolean => {
+  if (!isAxiosError(error)) {
+    return false;
+  }
+
+  if (error.response) {
+    return error.response.status >= 500 && error.response.status < 600;
+  }
+
+  return ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(
+    error.code || ''
+  );
+};
 
 export default function ForgotPwdPage() {
   return (
@@ -45,13 +62,24 @@ function ForgotPwdPageContent() {
 
   const onSubmit = async (data: ForgotPwdFormData) => {
     try {
-      const response = await forgotPassword({ email: data.email });
+      await forgotPassword({ email: data.email });
       setIsSubmitted(true);
       setSubmittedEmail(data.email);
-      toast.success('Password reset link sent!', response.message);
+      toast.success('Request received', GENERIC_RESET_REQUEST_MESSAGE);
     } catch (error) {
-      const message = getUserFriendlyErrorMessage(error);
-      toast.error('Failed to send reset link', message);
+      if (isResetServiceUnavailable(error)) {
+        toast.error(
+          'Reset request temporarily unavailable',
+          'We could not reach the reset service. Please try again shortly.'
+        );
+        return;
+      }
+
+      // Account-specific 4xx/application failures must not reveal whether the
+      // submitted email belongs to an account.
+      setIsSubmitted(true);
+      setSubmittedEmail(data.email);
+      toast.success('Request received', GENERIC_RESET_REQUEST_MESSAGE);
     }
   };
 
@@ -66,7 +94,7 @@ function ForgotPwdPageContent() {
       heading="Forgot Your Password?"
       subtitle={
         isSubmitted
-          ? `A password reset link has been sent to ${submittedEmail}. Please check your email and click the link to reset your password.`
+          ? `If an account exists for ${submittedEmail}, reset instructions will be sent. Please check your inbox and spam folder.`
           : 'Enter your email address and we will send you a link to reset your password.'
       }
     >
@@ -74,8 +102,8 @@ function ForgotPwdPageContent() {
         <div className="w-full space-y-4">
           <div className="p-4 bg-green-50 border border-green-200 rounded-md">
             <p className="text-green-800 text-sm">
-              Password reset email sent successfully! Check your inbox for the
-              reset link.
+              If an account exists for this email, reset instructions will be
+              sent. Please check your inbox and spam folder.
             </p>
           </div>
 

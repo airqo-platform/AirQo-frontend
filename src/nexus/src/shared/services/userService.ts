@@ -244,15 +244,15 @@ export class UserService {
     return data as UpdateUserDetailsResponse;
   }
 
-  // Update password - authenticated endpoint
+  // The backend derives the account from the authenticated session; do not
+  // send a target user ID.
   async updatePassword(
-    userId: string,
     passwordData: UpdatePasswordRequest
   ): Promise<UpdatePasswordResponse> {
     await this.ensureAuthenticated();
     const response = await this.authenticatedClient.put<
       UpdatePasswordResponse | ApiErrorResponse
-    >(`/users/updatePassword?id=${userId}`, passwordData);
+    >('/users/updatePassword', passwordData);
     const data = response.data;
 
     if ('success' in data && !data.success) {
@@ -269,7 +269,7 @@ export class UserService {
     await this.ensureAuthenticated();
     const response = await this.authenticatedClient.post<
       SetPasswordResponse | ApiErrorResponse
-    >('/users/setPassword?tenant=airqo', passwordData);
+    >('/users/setPassword', passwordData);
     const data = response.data;
 
     if ('success' in data && !data.success) {
@@ -316,12 +316,11 @@ export class UserService {
     return data as VerifyEmailResponse;
   }
 
-  // Create organization request - authenticated endpoint
+  // Submit an organization request from the public request form.
   async createOrganizationRequest(
     requestData: CreateOrganizationRequest
   ): Promise<CreateOrganizationResponse> {
-    await this.ensureAuthenticated();
-    const response = await this.authenticatedClient.post<
+    const response = await this.openClient.post<
       CreateOrganizationResponse | ApiErrorResponse
     >('/users/org-requests', requestData);
     const data = response.data;
@@ -746,7 +745,7 @@ export class UserService {
 
   // Discover all organizations available for join requests - v2 discovery
   // endpoint. The relative path resolves against the authenticated client's
-  // /api/v2 baseURL and returns every active organization for any
+  // versioned base URL and returns every active organization for any
   // authenticated user.
   async discoverGroups(signal?: AbortSignal): Promise<DiscoverGroupsResponse> {
     await this.ensureAuthenticated();

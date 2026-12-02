@@ -17,7 +17,7 @@ export const publicRoutes = [
 ];
 
 export const isPublicAuthRoute = (pathname: string): boolean =>
-  publicRoutes.some(route => pathname.startsWith(route));
+  pathname === '/' || publicRoutes.some(route => pathname.startsWith(route));
 
 /**
  * Public routes that authenticated users can access (e.g., invitation pages).

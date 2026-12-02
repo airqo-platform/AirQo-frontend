@@ -73,28 +73,45 @@ const fetchAllFlaggedTokens = async () => {
   let skip = 0;
   let results: FlaggedToken[] = [];
 
-  try {
-    while (true) {
-      const response = await adminService.getFlaggedTokens({ skip, limit });
-      const batch = response.flagged_tokens || [];
-      results = results.concat(batch);
-      if (batch.length < limit) {
-        break;
-      }
-      skip += limit;
+  while (true) {
+    const response = await adminService.getFlaggedTokens({ skip, limit });
+    const batch = response.flagged_tokens || [];
+    results = results.concat(batch);
+    if (batch.length < limit) {
+      break;
     }
-  } catch (error: unknown) {
-    // If the endpoint returns 404, the backend hasn't implemented this
-    // feature yet. Return empty results instead of showing an error.
-    const status = (error as { response?: { status?: number } })?.response
-      ?.status;
-    if (status === 404) {
-      return [];
-    }
-    throw error;
+    skip += limit;
   }
 
   return results;
+};
+
+const isFlaggedTokenServiceUnavailable = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+
+  if (
+    'response' in error &&
+    error.response &&
+    typeof error.response === 'object'
+  ) {
+    const status =
+      'status' in error.response ? error.response.status : undefined;
+    if (typeof status === 'number') {
+      return status >= 500 && status < 600;
+    }
+  }
+
+  const code = 'code' in error ? error.code : undefined;
+  const name = 'name' in error ? error.name : undefined;
+  return (
+    code === 'ERR_NETWORK' ||
+    code === 'ECONNABORTED' ||
+    code === 'ETIMEDOUT' ||
+    code === 'TimeoutError' ||
+    name === 'TimeoutError'
+  );
 };
 
 interface StringListEditorProps {
@@ -138,9 +155,7 @@ const StringListEditor: React.FC<StringListEditorProps> = ({
                 maxLength={CIDR_RANGE_MAX}
               />
               {errors[index] && (
-                <p className="mt-1 text-sm text-destructive">
-                  {errors[index]}
-                </p>
+                <p className="mt-1 text-sm text-destructive">{errors[index]}</p>
               )}
             </div>
             {values.length > 1 && (
@@ -547,6 +562,7 @@ const SecurityPageContent: React.FC = () => {
       resolved: items.filter(item => item.resolved).length,
     };
   }, [flaggedTokens]);
+  const flaggedDataUnavailable = isFlaggedTokenServiceUnavailable(flaggedError);
 
   const filteredBlockedRows = useMemo<BlockedAsnRow[]>(() => {
     const items = blockedAsns || [];
@@ -881,8 +897,12 @@ const SecurityPageContent: React.FC = () => {
     },
     {
       title: 'Flagged tokens',
-      value: flaggedSummary.total,
-      description: `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
+      value: flaggedError ? '—' : flaggedSummary.total,
+      description: flaggedDataUnavailable
+        ? 'Data unavailable'
+        : flaggedError
+          ? 'Unable to load data'
+          : `${flaggedSummary.open} open · ${flaggedSummary.resolved} resolved`,
     },
   ];
 
@@ -1043,7 +1063,9 @@ const SecurityPageContent: React.FC = () => {
                 loading={flaggedLoading}
                 error={
                   flaggedError
-                    ? getUserFriendlyErrorMessage(flaggedError)
+                    ? flaggedDataUnavailable
+                      ? 'Flagged token data is temporarily unavailable.'
+                      : getUserFriendlyErrorMessage(flaggedError)
                     : null
                 }
                 onRefresh={handleRefreshFlagged}

@@ -7,7 +7,7 @@ import { Header } from '@/shared/components/header';
 import { Sidebar } from '@/shared/components/sidebar';
 import { GlobalSidebar } from '@/shared/components/global-sidebar';
 import { FeedbackLauncher } from '@/modules/feedback';
-import { AiAssistant } from '@/modules/ai/components/AiAssistant';
+import { LazyAiAssistant } from '@/modules/ai/components/LazyAiAssistant';
 import { useAiAssistantContext } from '@/modules/ai/context/ai-assistant-provider';
 import { useAppSelector } from '@/shared/hooks/redux';
 import { useGlobalLoading } from '@/shared/providers/global-loading-provider';
@@ -68,7 +68,7 @@ export const MapLayout: React.FC<MainLayoutProps> = ({
           </div>
           {/* Footer at the end of the main container */}
           <FeedbackLauncher />
-          <AiAssistant />
+          <LazyAiAssistant />
         </div>
 
         {/* Bottom Navigation intentionally hidden on map pages to avoid

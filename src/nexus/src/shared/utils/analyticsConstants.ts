@@ -1,4 +1,10 @@
-export const AIRQO_APP_NAME = 'AirQo Platform';
+import packageInfo from '../../../package.json';
+
+export const AIRQO_APP_NAME = 'AirQo Nexus';
+export const AIRQO_APP_VERSION =
+  process.env.NEXT_PUBLIC_APP_VERSION || packageInfo.version;
+export const GA_MEASUREMENT_ID =
+  process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || '';
 
 export const ANALYTICS_EVENTS = {
   ORGANIZATION_SELECTOR_OPENED: 'organization_selector_opened',
