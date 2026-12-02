@@ -24,5 +24,8 @@ Both are read at build time; rebuild after changing them. Every event carries `a
   and strips query strings and hashes from every URL before it leaves the browser.
 - **Session replay** follows the PostHog project setting, with every input masked.
 
+Nothing is sent from a host containing `stage`, `staging` or `preview`, so test servers that share the
+production key stay out of the data. Set `SEND_FROM_TEST_SERVERS` in `lib/analytics.ts` to `true` to send from them.
+
 If you serve a Content Security Policy (`ENABLE_CSP=true`), allow the PostHog hosts in `connect-src` and
 `script-src` through `CSP_HEADER`, or nothing reaches PostHog.
