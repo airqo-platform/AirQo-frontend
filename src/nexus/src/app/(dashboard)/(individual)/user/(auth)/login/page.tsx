@@ -63,6 +63,7 @@ function LoginPageContent() {
     register,
     handleSubmit,
     trigger,
+    getValues,
     watch,
     resetField,
     setFocus,
@@ -99,20 +100,34 @@ function LoginPageContent() {
   const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    const submittedEmail = getValues('email').trim();
     const isEmailValid = await trigger('email');
     if (!isEmailValid || isCheckingEmail) {
       return;
     }
 
+    const emailToCheck = getValues('email').trim();
+    if (emailToCheck.toLowerCase() !== submittedEmail.toLowerCase()) {
+      return;
+    }
+
     try {
-      const result = await checkEmail({ email: emailValue });
+      const result = await checkEmail({ email: emailToCheck });
+
+      // The email field stays editable while this request is pending. Ignore
+      // a result (or error) if it no longer belongs to the current value.
+      if (
+        getValues('email').trim().toLowerCase() !== emailToCheck.toLowerCase()
+      ) {
+        return;
+      }
 
       if (!result.exists) {
         toast.info(
           'Account not found',
           'We could not find an account for this email. Redirecting you to registration.'
         );
-        setPendingRegistrationEmail(emailValue);
+        setPendingRegistrationEmail(emailToCheck);
         router.push('/user/creation/individual/register');
         return;
       }
@@ -120,6 +135,12 @@ function LoginPageContent() {
       setAuthMethods(result.authMethods);
       setStep('password');
     } catch (error) {
+      if (
+        getValues('email').trim().toLowerCase() !== emailToCheck.toLowerCase()
+      ) {
+        return;
+      }
+
       const status =
         typeof error === 'object' && error !== null && 'status' in error
           ? (error as { status?: number }).status

@@ -4,6 +4,7 @@ import {
   buildSessionFromProfile,
   fetchEnhancedUserProfile,
 } from '../oauth-session';
+import { buildBrowserApiUrl } from '../api-routing';
 
 const mockToken = String.fromCharCode(
   97,
@@ -283,7 +284,7 @@ describe('fetchEnhancedUserProfile', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v2/users/profile/enhanced',
+      buildBrowserApiUrl('/users/profile/enhanced'),
       expect.objectContaining({
         cache: 'no-store',
         credentials: 'include',

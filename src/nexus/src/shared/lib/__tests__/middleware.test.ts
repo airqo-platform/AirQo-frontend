@@ -6,6 +6,7 @@ import middleware, { config } from '../../../middleware';
 
 const secret = 'isolated-test-session-secret';
 const sessionCookie = 'next-auth.session-token';
+const accessToken = 'test-access-token';
 
 describe('page auth middleware', () => {
   const previousSecret = process.env.NEXTAUTH_SECRET;
@@ -20,7 +21,10 @@ describe('page auth middleware', () => {
   });
 
   it('accepts a session from another AirQo app with the shared secret', async () => {
-    const token = await encode({ secret, token: { sub: 'user-1' } });
+    const token = await encode({
+      secret,
+      token: { sub: 'user-1', accessToken },
+    });
     const request = new NextRequest('https://nexus.airqo.net/user/home', {
       headers: { cookie: `${sessionCookie}=${token}` },
     });
@@ -60,7 +64,10 @@ describe('page auth middleware', () => {
   });
 
   it('sends an authenticated visit to the login route straight to home', async () => {
-    const token = await encode({ secret, token: { sub: 'user-1' } });
+    const token = await encode({
+      secret,
+      token: { sub: 'user-1', accessToken },
+    });
     const request = new NextRequest('https://nexus.airqo.net/user/login', {
       headers: { cookie: `${sessionCookie}=${token}` },
     });
@@ -74,7 +81,10 @@ describe('page auth middleware', () => {
   });
 
   it('preserves a same-origin callback for an authenticated login visit', async () => {
-    const token = await encode({ secret, token: { sub: 'user-1' } });
+    const token = await encode({
+      secret,
+      token: { sub: 'user-1', accessToken },
+    });
     const request = new NextRequest(
       'https://nexus.airqo.net/user/login?callbackUrl=%2Fuser%2Fmap%3Fview%3Dmap',
       { headers: { cookie: `${sessionCookie}=${token}` } }
@@ -88,7 +98,10 @@ describe('page auth middleware', () => {
   });
 
   it('rejects external callbacks and keeps the unauthenticated login route public', async () => {
-    const token = await encode({ secret, token: { sub: 'user-1' } });
+    const token = await encode({
+      secret,
+      token: { sub: 'user-1', accessToken },
+    });
     const authenticatedRequest = new NextRequest(
       'https://nexus.airqo.net/user/login?callbackUrl=https%3A%2F%2Fevil.example%2F',
       { headers: { cookie: `${sessionCookie}=${token}` } }
@@ -104,6 +117,56 @@ describe('page auth middleware', () => {
       new URL(authenticatedResponse.headers.get('location')!).pathname
     ).toBe('/user/home');
     expect(unauthenticatedResponse.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('keeps login available when the decoded session has no access token', async () => {
+    const token = await encode({ secret, token: { sub: 'user-1' } });
+    const request = new NextRequest('https://nexus.airqo.net/user/login', {
+      headers: { cookie: `${sessionCookie}=${token}` },
+    });
+
+    expect((await middleware(request)).headers.get('x-middleware-next')).toBe(
+      '1'
+    );
+  });
+
+  it('keeps login available when an opaque session access token has expired', async () => {
+    const token = await encode({
+      secret,
+      token: {
+        sub: 'user-1',
+        accessToken,
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+    const request = new NextRequest('https://nexus.airqo.net/user/login', {
+      headers: { cookie: `${sessionCookie}=${token}` },
+    });
+
+    expect((await middleware(request)).headers.get('x-middleware-next')).toBe(
+      '1'
+    );
+  });
+
+  it('keeps the home redirect for JWT access tokens that can be refreshed', async () => {
+    const token = await encode({
+      secret,
+      token: {
+        sub: 'user-1',
+        accessToken: 'header.payload.signature',
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+    const request = new NextRequest('https://nexus.airqo.net/user/login', {
+      headers: { cookie: `${sessionCookie}=${token}` },
+    });
+
+    const response = await middleware(request);
+
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get('location')!).pathname).toBe(
+      '/user/home'
+    );
   });
 
   it('runs middleware for the login route so signed-in tabs skip the login page', () => {

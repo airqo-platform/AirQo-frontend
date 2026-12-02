@@ -420,6 +420,13 @@ export class ApiClient {
         return response;
       },
       async error => {
+        // Proactive refresh already dispatched the token-scoped unauthorized
+        // event in the request interceptor. This is an auth rejection, not a
+        // failed API request or a network outage.
+        if (error instanceof SessionRefreshRejected) {
+          return Promise.reject(error);
+        }
+
         const errorConfig = error.config as RequestConfigWithMetadata;
         const duration = errorConfig?.metadata?.startTime
           ? Date.now() - errorConfig.metadata.startTime

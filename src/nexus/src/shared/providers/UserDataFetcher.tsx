@@ -19,10 +19,12 @@ import {
   selectLoggingOut,
 } from '@/shared/store/selectors';
 import { ErrorState } from '@/shared/components/ui/error-state';
+import { Button } from '@/shared/components/ui/button';
 import type { User } from '@/shared/types/api';
 import { normalizeUser, normalizeGroups } from '@/shared/utils/userUtils';
 import { useGlobalLoading } from '@/shared/providers/global-loading-provider';
 import { AqiConfigProvider } from '@/shared/providers/aqi-config-provider';
+import { useLogout } from '@/shared/hooks/useLogout';
 
 /**
  * Component that automatically fetches and stores user data when authenticated
@@ -35,6 +37,7 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
   const activeGroup = useSelector(selectActiveGroup);
   const user = useSelector(selectUser);
   const isLoggingOut = useSelector(selectLoggingOut);
+  const logout = useLogout();
 
   // Memoize userId to prevent unnecessary re-calculations
   const userId = useMemo(() => {
@@ -52,6 +55,10 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
   // Fetch user details only when userId is available and stable
   const { data, error, isLoading, mutate } = useUserDetails(userId);
   const fetchedUser = data?.users?.[0] as User | undefined;
+  const normalizedFetchedUser = useMemo(
+    () => normalizeUser(fetchedUser),
+    [fetchedUser]
+  );
   const fetchedGroups = useMemo(
     () => normalizeGroups(fetchedUser?.groups),
     [fetchedUser?.groups]
@@ -134,11 +141,10 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
 
     // Only process data when it actually changes and is valid
     if (data !== prevData && fetchedUser) {
-      const normalizedUser = normalizeUser(fetchedUser);
       const normalizedGroups = fetchedGroups;
 
-      if (normalizedUser) {
-        dispatch(setUser(normalizedUser));
+      if (normalizedFetchedUser) {
+        dispatch(setUser(normalizedFetchedUser));
         dispatch(setGroups(normalizedGroups));
         dispatch(setError(null));
       } else {
@@ -147,15 +153,21 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
         dispatch(setError('Invalid user data received from API'));
       }
     }
-  }, [data, dispatch, fetchedGroups, fetchedUser]);
+  }, [data, dispatch, fetchedGroups, fetchedUser, normalizedFetchedUser]);
 
   // Note: Preferences are managed entirely by SWR in individual components to prevent loops
   // The Redux preferences store is used for cross-component state sharing, not data fetching
 
+  const isWaitingForFetchedGroupsHydration =
+    status === 'authenticated' &&
+    !!normalizedFetchedUser &&
+    fetchedGroups.length > 0 &&
+    !activeGroup;
   const isUserDataLoading =
     hasStalePersistedUser ||
     (status === 'authenticated' && !!userId && isLoading && !data) ||
-    activeGroupMissingFromFreshGroups;
+    activeGroupMissingFromFreshGroups ||
+    isWaitingForFetchedGroupsHydration;
   useGlobalLoading(isUserDataLoading, { priority: 90 });
 
   if (isUserDataLoading) {
@@ -181,6 +193,11 @@ export function UserDataFetcher({ children }: { children: React.ReactNode }) {
             onClick: () => void mutate().catch(() => undefined),
           }}
         />
+        <div className="mt-3 flex justify-center">
+          <Button type="button" variant="text" onClick={() => void logout()}>
+            Sign out
+          </Button>
+        </div>
       </main>
     );
   }

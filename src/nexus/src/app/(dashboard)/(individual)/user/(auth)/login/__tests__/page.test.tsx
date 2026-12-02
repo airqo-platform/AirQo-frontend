@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import LoginPage from '../page';
 import { consumePendingRegistrationEmail } from '@/shared/lib/registration-handoff';
 
@@ -172,5 +178,44 @@ describe('individual login email check', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
     expect(screen.getByTestId('social-auth')).toBeInTheDocument();
+  });
+
+  it('ignores an email-check result when the email changes while it is pending', async () => {
+    let resolveCheck: (result: {
+      exists: boolean;
+      authMethods: { password: boolean; google: boolean };
+    }) => void = () => undefined;
+    mockCheckEmail.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveCheck = resolve;
+        })
+    );
+
+    render(<LoginPage />);
+    const emailInput = screen.getByLabelText(/email address/i);
+    fireEvent.change(emailInput, {
+      target: { value: 'account-a@example.com' },
+    });
+    fireEvent.submit(emailInput.closest('form')!);
+
+    await waitFor(() => expect(mockCheckEmail).toHaveBeenCalledTimes(1));
+    fireEvent.change(emailInput, {
+      target: { value: 'account-b@example.com' },
+    });
+
+    await act(async () => {
+      resolveCheck({
+        exists: true,
+        authMethods: { password: false, google: true },
+      });
+    });
+
+    expect(screen.getByLabelText(/email address/i)).toHaveValue(
+      'account-b@example.com'
+    );
+    expect(
+      screen.queryByText(/this account uses a connected provider/i)
+    ).not.toBeInTheDocument();
   });
 });
