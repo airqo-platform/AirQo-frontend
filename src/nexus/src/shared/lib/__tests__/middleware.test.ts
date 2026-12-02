@@ -63,6 +63,59 @@ describe('page auth middleware', () => {
     expect(location.searchParams.get('callbackUrl')).toBe(originalUrl);
   });
 
+  it('keeps protected routes behind the server-side redirect during OAuth', async () => {
+    const response = await middleware(
+      new NextRequest('https://nexus.airqo.net/user/home?success=google')
+    );
+
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get('location')!).pathname).toBe(
+      '/user/login'
+    );
+  });
+
+  it('allows the dedicated OAuth callback route without a session', async () => {
+    const response = await middleware(
+      new NextRequest(
+        'https://nexus.airqo.net/oauth/callback?callbackUrl=%2Fuser%2Fhome&success=google'
+      )
+    );
+
+    expect(response.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('does not allow a lookalike OAuth callback path through middleware', async () => {
+    const response = await middleware(
+      new NextRequest('https://nexus.airqo.net/oauth/callback/extra')
+    );
+
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get('location')!).pathname).toBe(
+      '/user/login'
+    );
+  });
+
+  it('does not bypass sign-in for an unsupported OAuth handoff marker', async () => {
+    const response = await middleware(
+      new NextRequest('https://nexus.airqo.net/user/home?success=unknown')
+    );
+
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get('location')!).pathname).toBe(
+      '/user/login'
+    );
+  });
+
+  it('continues to reject unauthenticated RSC OAuth handoff requests', async () => {
+    const response = await middleware(
+      new NextRequest('https://nexus.airqo.net/user/home?success=google', {
+        headers: { rsc: '1' },
+      })
+    );
+
+    expect(response.status).toBe(401);
+  });
+
   it('sends an authenticated visit to the login route straight to home', async () => {
     const token = await encode({
       secret,

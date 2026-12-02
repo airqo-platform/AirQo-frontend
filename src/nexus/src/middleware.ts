@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
+import { shouldUseSecureAuthCookies } from './shared/lib/auth-cookie-domain';
 
 const isProduction = process.env.NODE_ENV === 'production';
-const sessionCookieName = isProduction
+const useSecureCookies = shouldUseSecureAuthCookies(
+  isProduction,
+  process.env.NEXTAUTH_URL
+);
+const sessionCookieName = useSecureCookies
   ? '__Secure-next-auth.session-token'
   : 'next-auth.session-token';
 
@@ -56,7 +61,7 @@ export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const isLoginRoute = pathname === '/user/login';
 
-  if (pathname === '/') {
+  if (pathname === '/' || pathname === '/oauth/callback') {
     return NextResponse.next();
   }
 

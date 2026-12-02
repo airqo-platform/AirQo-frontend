@@ -9,7 +9,7 @@ import { normalizeCallbackUrl } from '@/shared/lib/auth-redirect';
 import {
   buildOAuthInitiationUrl,
   getLastUsedOAuthProvider,
-  resolveOAuthRedirectAfterUrl,
+  resolveOAuthHandoffRedirectUrl,
   type SupportedSocialAuthProvider,
 } from '@/shared/lib/oauth-session';
 import { cn } from '@/shared/lib/utils';
@@ -97,7 +97,7 @@ export default function SocialAuthSection({
       });
       storePendingAuthAnalytics(mode, provider);
 
-      const redirectAfter = resolveOAuthRedirectAfterUrl(redirectPath);
+      const redirectAfter = resolveOAuthHandoffRedirectUrl(redirectPath);
       const queryParams: Record<string, string> = {};
 
       if (redirectAfter) {

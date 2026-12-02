@@ -8,6 +8,9 @@ import {
 } from '@testing-library/react';
 import LoginPage from '../page';
 import { consumePendingRegistrationEmail } from '@/shared/lib/registration-handoff';
+import { signIn } from 'next-auth/react';
+import { waitForNextAuthSession } from '@/shared/lib/wait-for-next-auth-session';
+import { redirectWithReload } from '@/shared/lib/auth-redirect';
 
 const mockCheckEmail = jest.fn();
 const mockRouterPush = jest.fn();
@@ -15,6 +18,19 @@ const mockRouterPush = jest.fn();
 jest.mock('next-auth/react', () => ({
   signIn: jest.fn(),
 }));
+
+jest.mock('@/shared/lib/wait-for-next-auth-session', () => ({
+  waitForNextAuthSession: jest.fn(),
+}));
+
+jest.mock('@/shared/lib/auth-redirect', () => {
+  const actual = jest.requireActual('@/shared/lib/auth-redirect');
+
+  return {
+    ...actual,
+    redirectWithReload: jest.fn(),
+  };
+});
 
 jest.mock('posthog-js/react', () => ({
   usePostHog: () => null,
@@ -124,6 +140,9 @@ describe('individual login email check', () => {
   beforeEach(() => {
     mockCheckEmail.mockReset();
     mockRouterPush.mockReset();
+    jest.mocked(signIn).mockReset();
+    jest.mocked(waitForNextAuthSession).mockReset();
+    jest.mocked(redirectWithReload).mockReset();
     window.sessionStorage.clear();
   });
 
@@ -178,6 +197,37 @@ describe('individual login email check', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
     expect(screen.getByTestId('social-auth')).toBeInTheDocument();
+  });
+
+  it('waits for the NextAuth session before redirecting after password sign-in', async () => {
+    mockCheckEmail.mockResolvedValue({
+      exists: true,
+      authMethods: { password: true },
+    });
+    jest.mocked(signIn).mockResolvedValue({
+      error: null,
+      status: 200,
+      ok: true,
+      url: '/user/home',
+    });
+    jest.mocked(waitForNextAuthSession).mockResolvedValue({
+      user: { email: 'person@example.com' },
+      accessToken: 'access-token',
+      expires: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    await submitEmail('person@example.com');
+    const passwordInput = await screen.findByLabelText(/^password$/i);
+    fireEvent.change(passwordInput, { target: { value: 'strong-password' } });
+    fireEvent.submit(passwordInput.closest('form')!);
+
+    await waitFor(() => {
+      expect(waitForNextAuthSession).toHaveBeenCalledWith(
+        expect.any(Function),
+        null
+      );
+      expect(redirectWithReload).toHaveBeenCalledWith('/user/home');
+    });
   });
 
   it('ignores an email-check result when the email changes while it is pending', async () => {
