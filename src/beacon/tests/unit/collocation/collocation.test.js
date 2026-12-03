@@ -200,19 +200,21 @@ test("Retry-After as an HTTP date becomes seconds, never NaN", async () => {
 
 // ── Navigation ───────────────────────────────────────────────────────────────
 
-test("members see collocation; only managers can open the new-session page", () => {
+test("any member runs collocation; the system organisation needs a maintainer", () => {
   const member = accessFor("riverside_city", { permissions: ["DATA_VIEW"] })
   assert.equal(member.canAccessCollocations, true)
-  assert.equal(member.canManageCollocations, false)
+  assert.equal(member.canManageCollocations, true)
   assert.equal(isRouteAccessible(ROUTES.COLLOCATIONS, member), true)
   assert.equal(isRouteAccessible("/dashboard/collocations/col-1", member), true)
-  assert.equal(isRouteAccessible(ROUTES.COLLOCATIONS_NEW, member), false)
+  assert.equal(isRouteAccessible(ROUTES.COLLOCATIONS_NEW, member), true)
   const manager = accessFor("riverside_city", { permissions: ["DEVICE_MAINTAIN"] })
   assert.equal(isRouteAccessible(ROUTES.COLLOCATIONS_NEW, manager), true)
   const labels = getDeviceNavSections(manager).flatMap((s) => s.items.map((i) => i.label))
   assert.ok(labels.includes("Collocation"))
   // In the system organisation it follows the fleet tools: maintainers only.
   assert.equal(accessFor(system).canAccessCollocations, false)
+  assert.equal(accessFor(system).canManageCollocations, false)
+  assert.equal(isRouteAccessible(ROUTES.COLLOCATIONS_NEW, accessFor(system)), false)
   assert.equal(accessFor(system, { admin: true }).canManageCollocations, true)
 })
 
@@ -267,10 +269,11 @@ test("mock: create, change, complete and the busy rule", async () => {
   assert.equal((await call("GET", `sessions/${id}`, manager)).status, 404)
 })
 
-test("mock: members read, can't write, and never see another client's private monitor", async () => {
+test("mock: members run their own sessions and never see another client's private monitor", async () => {
   const list = await call("GET", "sessions", member)
   assert.equal(list.status, 200)
-  assert.equal((await call("POST", "sessions", member, { name: "x", device_ids: [] })).status, 403)
+  const created = await call("POST", "sessions", member, { name: "Member run", device_ids: [], start_now: false })
+  assert.notEqual(created.status, 403)
   const monitors = (await call("GET", "reference-monitors", manager)).body.monitors.map((m) => m.device_id)
   assert.ok(monitors.includes("ref-public-1"))
   assert.ok(monitors.includes("ref-riverside-1"))
