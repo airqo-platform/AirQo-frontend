@@ -26,7 +26,7 @@ Returns every country with monitors, each with its list of monitors nested insid
 | `activeOnly` | boolean | Optional. When `true`, excludes monitors with `status: "inactive"`. |
 | `types` | string | Optional. Comma-separated: `Reference`, `LCS`. Omit to include both. |
 | `network` | string | Optional. Comma-separated network/operator names to filter by. |
-| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, fields with no recorded value come back as `null` instead of a stand-in value — see [Unrecorded values](./monitor-details.md#unrecorded-values). |
+| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, an unrecorded `publicData` or `lastActive` comes back as `null` instead of a stand-in value. Other fields, including `manufacturer`, are unaffected and may still be `""`. See [Unrecorded values](./monitor-details.md#unrecorded-values). |
 
 :::tip Fetching the full dataset
 If you want to filter or search client-side (so a user can toggle filters without a fresh request each time, and the map never shows a partial dataset while typing), omit `search`, `types`, and `network` and fetch everything once.
@@ -44,7 +44,7 @@ curl "https://api.airqo.net/api/v2/devices/network-coverage?activeOnly=true&toke
 curl "https://api.airqo.net/api/v2/devices/network-coverage?unsetAsNull=true&token={SECRET_TOKEN}"
 ```
 
-With `unsetAsNull=true`, a monitor whose data-sharing status or last report was never recorded returns `"publicData": null` or `"lastActive": null`, so your map can show "Not listed" or "Unknown" instead of a misleading default. Recommended for map and dashboard clients.
+With `unsetAsNull=true`, a monitor whose data-sharing status or last report was never recorded returns `"publicData": null` or `"lastActive": null`, so your map can show "Not listed" or "Unknown" instead of a misleading default. Community-registry entries submitted without `publicData` still read back as `"No"`. Recommended for map and dashboard clients.
 
 **Example response**
 

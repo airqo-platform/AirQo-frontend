@@ -25,7 +25,7 @@ If you're wiring this up to a download button a visitor clicks, don't use a link
 | `types` | string | Optional. Comma-separated: `Reference`, `LCS`. |
 | `network` | string | Optional. Comma-separated network names. |
 | `countryId` | string | Optional. Scope the export to one country. |
-| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, a monitor that has never reported gets an empty `Last Active` cell instead of a stand-in time — see [Unrecorded values](./monitor-details.md#unrecorded-values). |
+| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, an AirQo-network monitor that has never reported gets an empty `Last Active` cell instead of its site record's last-updated time. Community-registry monitors that have never reported have an empty cell with or without this setting. See [Unrecorded values](./monitor-details.md#unrecorded-values). |
 
 **Example**
 

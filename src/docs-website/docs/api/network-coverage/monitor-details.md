@@ -26,7 +26,7 @@ GET /api/v2/devices/network-coverage/monitors/{monitorId}?token={SECRET_TOKEN}
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `token` | string | Required |
-| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, fields with no recorded value come back as `null` instead of a stand-in value — see [Unrecorded values](./monitor-details.md#unrecorded-values). |
+| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, an unrecorded `publicData` or `lastActive` comes back as `null` instead of a stand-in value. Other fields, including `manufacturer`, are unaffected and may still be `""`. See [Unrecorded values](./monitor-details.md#unrecorded-values). |
 
 **Example**
 
@@ -97,18 +97,20 @@ This particular monitor is a reference instrument run by the US Department of St
 | `deployed` | string | Deployment date |
 | `calibrationLastDate`, `calibrationMethod` | string | Calibration history |
 | `uptime30d` | string | Rolling 30-day uptime, e.g. `"96%"` |
-| `publicData` | `Yes` \| `No` \| `null` | Whether this monitor's readings are publicly viewable. If this was never recorded, the default response returns `"No"`; with `unsetAsNull=true` it is `null`, so `"Yes"` or `"No"` always means a recorded value. |
+| `publicData` | `Yes` \| `No` \| `null` | Whether this monitor's readings are publicly viewable. If this was never recorded, the default response returns `"No"`; with `unsetAsNull=true` it is `null`. Exception: a [community-registry](./community-registry.md) entry submitted without `publicData` is saved as `"No"`, so it reads back as `"No"` even with `unsetAsNull=true`. For those entries, `"No"` doesn't necessarily mean the submitter chose it. |
 | `coLocation`, `coLocationNote` | string | Co-location details, if any |
 | `viewDataUrl` | string | Link to view this monitor's live data, when `publicData` is `Yes` |
 
 ### Unrecorded values
 
-By default, a field with no recorded value comes back as a stand-in, so existing integrations keep working unchanged. Send `unsetAsNull=true` to get `null` instead:
+By default, an unrecorded `publicData` or `lastActive` comes back as a stand-in, so existing integrations keep working unchanged. Send `unsetAsNull=true` to get `null` for these two fields instead:
 
 | Field | Default (`unsetAsNull` omitted or `false`) | With `unsetAsNull=true` |
 |-------|--------------------------------------------|-------------------------|
-| `publicData` | `"No"` | `null` |
+| `publicData` | `"No"` | `null`, except community-registry entries submitted without it, which read back as `"No"` |
 | `lastActive` | Site record's last-updated time (AirQo network) or `""` (community registry) | `null` |
+
+`unsetAsNull` changes only these two fields. Other fields with no recorded value keep their usual stand-in, for example `manufacturer` stays `""` when its network doesn't identify one.
 
 `unsetAsNull` is also accepted by the [summary, country-monitors](./monitors-and-countries.md) and [CSV export](./csv-export.md) endpoints. We recommend it for map and dashboard clients that should show "Not listed" or "Unknown" rather than a default that could mislead.
 
