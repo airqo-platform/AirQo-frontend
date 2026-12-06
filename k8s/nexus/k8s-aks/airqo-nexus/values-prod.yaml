@@ -1,7 +1,7 @@
 replicaCount: 1
 image:
   repository: airqoacr.azurecr.io/airqo-nexus
-  tag: prod-a01fbcc3-1796241903
+  tag: prod-2bb2a728-1796252451
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''
