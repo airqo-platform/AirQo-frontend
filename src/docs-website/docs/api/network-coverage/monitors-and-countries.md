@@ -26,6 +26,7 @@ Returns every country with monitors, each with its list of monitors nested insid
 | `activeOnly` | boolean | Optional. When `true`, excludes monitors with `status: "inactive"`. |
 | `types` | string | Optional. Comma-separated: `Reference`, `LCS`. Omit to include both. |
 | `network` | string | Optional. Comma-separated network/operator names to filter by. |
+| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, an unrecorded `publicData` or `lastActive` comes back as `null` instead of a stand-in value. Other fields, including `manufacturer`, are unaffected and may still be `""`. See [Unrecorded values](./monitor-details.md#unrecorded-values). |
 
 :::tip Fetching the full dataset
 If you want to filter or search client-side (so a user can toggle filters without a fresh request each time, and the map never shows a partial dataset while typing), omit `search`, `types`, and `network` and fetch everything once.
@@ -36,6 +37,14 @@ If you want to filter or search client-side (so a user can toggle filters withou
 ```bash
 curl "https://api.airqo.net/api/v2/devices/network-coverage?activeOnly=true&token={SECRET_TOKEN}"
 ```
+
+**Example — unrecorded values as `null`**
+
+```bash
+curl "https://api.airqo.net/api/v2/devices/network-coverage?unsetAsNull=true&token={SECRET_TOKEN}"
+```
+
+With `unsetAsNull=true`, a monitor whose data-sharing status or last report was never recorded returns `"publicData": null` or `"lastActive": null`, so your map can show "Not listed" or "Unknown" instead of a misleading default. Community-registry entries submitted without `publicData` still read back as `"No"`. Recommended for map and dashboard clients.
 
 **Example response**
 
@@ -245,12 +254,18 @@ Returns one country's monitors. Use this when a user selects a country instead o
 
 **Query parameters**
 
-Same as the summary endpoint, minus `search`: `token`, `activeOnly`, `types`, `network`.
+Same as the summary endpoint, minus `search`: `token`, `activeOnly`, `types`, `network`, `unsetAsNull`.
 
 **Example**
 
 ```bash
 curl "https://api.airqo.net/api/v2/devices/network-coverage/countries/uganda/monitors?token={SECRET_TOKEN}"
+```
+
+**Example — unrecorded values as `null`**
+
+```bash
+curl "https://api.airqo.net/api/v2/devices/network-coverage/countries/uganda/monitors?unsetAsNull=true&token={SECRET_TOKEN}"
 ```
 
 **Example response**

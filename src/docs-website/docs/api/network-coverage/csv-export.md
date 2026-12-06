@@ -25,6 +25,7 @@ If you're wiring this up to a download button a visitor clicks, don't use a link
 | `types` | string | Optional. Comma-separated: `Reference`, `LCS`. |
 | `network` | string | Optional. Comma-separated network names. |
 | `countryId` | string | Optional. Scope the export to one country. |
+| `unsetAsNull` | boolean | Optional. Defaults to `false`. When `true`, an AirQo-network monitor that has never reported gets an empty `Last Active` cell instead of its site record's last-updated time. Community-registry monitors that have never reported have an empty cell with or without this setting. See [Unrecorded values](./monitor-details.md#unrecorded-values). |
 
 **Example**
 
@@ -34,7 +35,20 @@ curl "https://api.airqo.net/api/v2/devices/network-coverage/export.csv?countryId
   -o network-coverage-uganda.csv
 ```
 
-The response is `Content-Type: text/csv`, with a header row followed by one row per matched monitor covering the same fields documented in [Monitor Details](./monitor-details.md) (`name`, `city`, `country`, `type`, `status`, `operator`, `manufacturer`, `pollutants`, and so on).
+The response is `Content-Type: text/csv`, with a header row followed by one row per matched monitor. The columns are exactly:
+
+| Column | Matches [monitor field](./monitor-details.md) |
+|--------|-----------------------------------------------|
+| `Country` | `country` |
+| `City` | `city` |
+| `Monitor Name` | `name` |
+| `Type` | `type` |
+| `Status` | `status` |
+| `Latitude` | `latitude` |
+| `Longitude` | `longitude` |
+| `Last Active` | `lastActive` |
+
+For other fields, such as `operator`, `manufacturer` or `pollutants`, use the JSON [summary](./monitors-and-countries.md) or [Monitor Details](./monitor-details.md) endpoints.
 
 :::note A raw table, not a formatted report
 `export.csv` returns raw rows, one per monitor. Some Africa Network Maps also offer a formatted download (totals, filters applied, per-country breakdown); the map on [airqo.net/solutions/network-coverage](https://airqo.net/solutions/network-coverage), for example, builds its summary report client-side and never calls this endpoint. For an all-countries report with no data filter active, it fetches fresh [impact statistics](./impact-statistics.md) at download time. Country-scoped and filtered reports use only the data the map has already loaded. If you just need a one-row-per-monitor table, call `export.csv` directly — it's simpler than reconstructing a report format.
