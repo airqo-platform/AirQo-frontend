@@ -1,7 +1,7 @@
 replicaCount: 2
 image:
   repository: airqoacr.azurecr.io/airqo-beacon
-  tag: prod-0ca83e22-1796198831
+  tag: prod-b335721d-1796650581
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''

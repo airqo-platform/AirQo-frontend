@@ -1,7 +1,7 @@
 replicaCount: 2
 image:
   repository: airqoacr.azurecr.io/airqo-docs
-  tag: prod-0e4362c3-1794331282
+  tag: prod-b335721d-1796650581
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''
