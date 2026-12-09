@@ -40,6 +40,11 @@ GIT_USER=<Your GitHub username> npm run deploy
 
 If you are using GitHub pages for hosting, this command is a convenient way to build the website and push to the `gh-pages` branch.
 
+In CI:
+
+- **Staging** deploys automatically when a push to the `staging` branch (usually a merged PR) changes files under `src/docs-website/`. A merge that touches no docs-website files does not redeploy it, unless it changes the root `workflow-trigger` file, which redeploys every app, docs-website included.
+- **PR previews** run only for PRs that target `staging` and change files under `src/docs-website/`. They deploy automatically for branches in this repository. A PR from a fork waits for a maintainer to approve the preview first.
+
 ## Project Structure
 
 The documentation is organized by product. Each product should follow this structure:
