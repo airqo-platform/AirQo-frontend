@@ -14,8 +14,10 @@ import {
   Check,
   X,
   Plus,
-  Trash2
+  Trash2,
+  Cpu
 } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { 
@@ -496,6 +498,12 @@ const FirmwarePage = () => {
                     <Info className="h-3 w-3" />
                     Details
                   </Button>
+                  <Button size="sm" variant="ghost" asChild className="gap-1">
+                    <Link href={`/dashboard/firmware/${firmware.id}`}>
+                      <Cpu className="h-3 w-3" />
+                      Devices
+                    </Link>
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -858,6 +866,14 @@ const FirmwarePage = () => {
           )}
 
           <DialogFooter>
+            {selectedFirmware && (
+              <Button variant="outline" asChild className="gap-2">
+                <Link href={`/dashboard/firmware/${selectedFirmware.id}`}>
+                  <Cpu className="h-4 w-4" />
+                  Devices on this version
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setDetailsDialog(false)}>
               Close
             </Button>

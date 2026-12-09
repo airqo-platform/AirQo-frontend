@@ -1,6 +1,8 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -10,7 +12,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -20,21 +21,20 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { RefreshCw } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
-import { config } from "@/lib/config"
-import authService from "@/services/api-service"
-
-// Firmware version interface
-export interface FirmwareVersion {
-  id: string
-  firmware_version: string
-  firmware_type?: string | null
-  created_at?: string
-}
+import { APP_LINKS, inApp } from "@/lib/app-links"
+import { trackEvent } from "@/lib/analytics"
+import { useGroup } from "@/lib/group-context"
+import {
+  firmwareErrorMessage,
+  listFirmwareOptions,
+  setTargetFirmware,
+  type FirmwareOption,
+} from "@/services/device-firmware.service"
 
 // Device interface - supports both UIDevice and DeviceDetail types
 export interface UpdateableDevice {
+  /** Registry id; beacon-api also accepts the device name, but the link to Vertex needs the id */
   device_id: string
   device_name: string
   network_id?: string | null
@@ -50,6 +50,39 @@ interface UpdateDeviceDialogProps {
   onUpdateSuccess?: () => void
 }
 
+const TYPE_PRIORITY: Record<string, number> = { stable: 1, beta: 2, legacy: 3, deprecated: 4 }
+
+const TYPE_BADGE: Record<string, string> = {
+  stable: "bg-green-100 text-green-800 hover:bg-green-100",
+  beta: "bg-blue-100 text-blue-800 hover:bg-blue-100",
+  deprecated: "bg-red-100 text-red-800 hover:bg-red-100",
+  legacy: "bg-gray-100 text-gray-800 hover:bg-gray-100",
+}
+
+/** Stable first, then beta, legacy and deprecated; newest first within each. */
+export function sortFirmwareOptions<T extends FirmwareOption>(versions: T[]): T[] {
+  const priority = (type?: string | null) => TYPE_PRIORITY[type?.toLowerCase() ?? ""] ?? 5
+  const time = (fw: FirmwareOption) => new Date(fw.created_at || 0).getTime()
+  return [...versions].sort(
+    (a, b) => priority(a.firmware_type) - priority(b.firmware_type) || time(b) - time(a)
+  )
+}
+
+/** Query for every firmware version; shared with the firmware devices page. */
+export const FIRMWARE_OPTIONS_QUERY = {
+  queryKey: ["firmwares", "options"] as const,
+  queryFn: listFirmwareOptions,
+  staleTime: 60_000,
+  retry: 1,
+}
+
+/** Badge colours for a firmware type, for pickers that list versions. */
+export function firmwareTypeBadgeClass(type?: string | null): string | undefined {
+  return TYPE_BADGE[type?.toLowerCase() ?? ""]
+}
+
+const errorMessage = firmwareErrorMessage
+
 export default function UpdateDeviceDialog({
   open,
   onOpenChange,
@@ -57,357 +90,198 @@ export default function UpdateDeviceDialog({
   onUpdateSuccess,
 }: UpdateDeviceDialogProps) {
   const { toast } = useToast()
-  const [updateMode, setUpdateMode] = useState<"firmware" | "network">("firmware")
-  const [selectedTargetFirmware, setSelectedTargetFirmware] = useState<string>("")
-  const [networkIdInput, setNetworkIdInput] = useState<string>("")
-  const [isUpdating, setIsUpdating] = useState(false)
-  const [firmwareVersions, setFirmwareVersions] = useState<FirmwareVersion[]>([])
-  const [loadingFirmware, setLoadingFirmware] = useState(false)
+  const { activeGroup, isActiveGroupAdmin } = useGroup()
+  const [selectedVersion, setSelectedVersion] = useState("")
+  const [isSaving, setIsSaving] = useState(false)
 
-  // Fetch firmware versions when dialog opens
   useEffect(() => {
-    if (open) {
-      fetchFirmwareVersions()
-      // Reset network ID input when opening
-      if (device?.network_id) {
-        setNetworkIdInput(device.network_id)
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, device])
-
-  // Reset states when dialog closes
-  useEffect(() => {
-    if (!open) {
-      setSelectedTargetFirmware("")
-      setNetworkIdInput("")
-      setUpdateMode("firmware")
-    }
+    if (!open) setSelectedVersion("")
   }, [open])
 
-  // Fetch available firmware versions from API
-  const fetchFirmwareVersions = async () => {
+  // Same request as the Firmware page; uploads there refresh this list (["firmwares"] prefix).
+  const firmwareQuery = useQuery({ ...FIRMWARE_OPTIONS_QUERY, enabled: open })
+
+  const versions = useMemo(() => sortFirmwareOptions(firmwareQuery.data ?? []), [firmwareQuery.data])
+
+  const currentFirmware = device?.current_firmware || null
+  const targetFirmware = device?.target_firmware || null
+  const deviceManagementName = APP_LINKS.deviceManagementName
+  const changeNetworkUrl = device ? APP_LINKS.deviceManagementDevice(device.device_id) : ""
+  // The API refuses changes from anyone else; hide the controls rather than let them fail.
+  const canChange = Boolean(activeGroup) && isActiveGroupAdmin
+
+  const saveTarget = async (version: string | null) => {
+    if (!device || !activeGroup) return
+    setIsSaving(true)
     try {
-      setLoadingFirmware(true)
-      const baseUrl = config.apiUrl
-      const prefix = config.beaconApiPrefix || (config.isLocalhost ? "/api/v1" : "/api/v1/beacon")
-      const endpoint = `${prefix}/firmware`
-      const url = `${baseUrl}${endpoint}`
-
-      const token = authService.getToken()
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      }
-      if (token) {
-        headers["Authorization"] = token
-      }
-
-      const response = await fetch(url, {
-        headers,
-      })
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch firmware versions: ${response.status}`)
-      }
-
-      const data = await response.json()
-      setFirmwareVersions(data || [])
-    } catch (error) {
-      console.error("Error fetching firmware versions:", error)
+      await setTargetFirmware(activeGroup, device.device_id, version)
+      trackEvent("device_target_firmware_set", { cleared: version === null })
       toast({
-        title: "Error",
-        description: "Failed to load firmware versions",
-        variant: "destructive",
+        title: version ? "Target firmware set" : "Target firmware cleared",
+        description: version
+          ? `${device.device_name} will install ${version} the next time it checks in.`
+          : `${device.device_name} has no firmware update waiting.`,
       })
-    } finally {
-      setLoadingFirmware(false)
-    }
-  }
-
-  // Get firmware type badge
-  const getFirmwareTypeBadge = (type: string | null | undefined) => {
-    switch (type?.toLowerCase()) {
-      case "stable":
-        return <Badge className="bg-green-100 text-green-800 hover:bg-green-100 ml-2">Stable</Badge>
-      case "beta":
-        return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 ml-2">Beta</Badge>
-      case "deprecated":
-        return <Badge className="bg-red-100 text-red-800 hover:bg-red-100 ml-2">Deprecated</Badge>
-      case "legacy":
-        return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100 ml-2">Legacy</Badge>
-      default:
-        return null
-    }
-  }
-
-  // Get firmware type priority for sorting
-  const getFirmwareTypePriority = (type: string | null | undefined) => {
-    switch (type?.toLowerCase()) {
-      case "stable":
-        return 1
-      case "beta":
-        return 2
-      case "legacy":
-        return 3
-      case "deprecated":
-        return 4
-      default:
-        return 5
-    }
-  }
-
-  // Sort firmware versions by type priority, then by creation date (newest first)
-  const sortedFirmwareVersions = useMemo(() => {
-    return [...firmwareVersions].sort((a, b) => {
-      const priorityA = getFirmwareTypePriority(a.firmware_type)
-      const priorityB = getFirmwareTypePriority(b.firmware_type)
-
-      if (priorityA !== priorityB) {
-        return priorityA - priorityB
-      }
-
-      // If same priority, sort by created_at (newest first)
-      const dateA = new Date(a.created_at || 0).getTime()
-      const dateB = new Date(b.created_at || 0).getTime()
-      return dateB - dateA
-    })
-  }, [firmwareVersions])
-
-  // Handle update submission
-  const handleUpdate = async () => {
-    if (!device) {
-      return
-    }
-
-    // Validate based on update mode
-    if (updateMode === "firmware" && !selectedTargetFirmware) {
-      toast({
-        title: "Error",
-        description: "Please select a firmware version",
-        variant: "destructive",
-      })
-      return
-    }
-
-    if (updateMode === "network" && !networkIdInput.trim()) {
-      toast({
-        title: "Error",
-        description: "Please enter a network ID",
-        variant: "destructive",
-      })
-      return
-    }
-
-    setIsUpdating(true)
-
-    try {
-      // Use config to determine correct endpoint
-      const prefix = config.beaconApiPrefix || (config.isLocalhost ? "/api/v1" : "/api/v1/beacon")
-      const endpoint = `${prefix}/devices/`
-      const url = `${config.apiUrl}${endpoint}${device.device_id}/details`
-
-      let payload: any = {}
-
-      // Build payload based on update mode
-      if (updateMode === "firmware") {
-        const selectedFirmware = firmwareVersions.find((fw) => fw.id === selectedTargetFirmware)
-
-        if (!selectedFirmware) {
-          setIsUpdating(false)
-          toast({
-            title: "Error",
-            description: "Selected firmware not found. Please try again.",
-            variant: "destructive",
-          })
-          return
-        }
-
-        payload.target_firmware = selectedFirmware.firmware_version
-      } else {
-        payload.network_id = networkIdInput.trim()
-      }
-
-      const token = authService.getToken()
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      }
-      if (token) {
-        headers["Authorization"] = token
-      }
-
-      const response = await fetch(url, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify(payload),
-      })
-
-      const responseData = await response.json().catch(() => null)
-
-      if (!response.ok) {
-        const errorMessage = responseData?.detail || responseData?.message || `HTTP ${response.status}: ${response.statusText}`
-        throw new Error(errorMessage)
-      }
-
-      // Show success toast
-      if (updateMode === "firmware") {
-        const selectedFirmware = firmwareVersions.find((fw) => fw.id === selectedTargetFirmware)
-        toast({
-          title: "Success",
-          description: `Target firmware updated to ${selectedFirmware?.firmware_version}`,
-        })
-      } else {
-        toast({
-          title: "Success",
-          description: `Network ID updated to ${networkIdInput.trim()}`,
-        })
-      }
-
-      // Close dialog and trigger refresh
       onOpenChange(false)
       onUpdateSuccess?.()
-    } catch (error: any) {
-      console.error("Update error:", error)
+    } catch (error) {
       toast({
-        title: "Update Failed",
-        description: error.message || "An error occurred while updating the device",
+        title: "Couldn't update the device",
+        description: errorMessage(error, "Something went wrong while saving. Try again."),
         variant: "destructive",
       })
     } finally {
-      setIsUpdating(false)
+      setIsSaving(false)
     }
   }
+
+  const loadingVersions = firmwareQuery.isLoading
+  const placeholder = loadingVersions
+    ? "Loading firmware versions..."
+    : versions.length
+      ? "Select a firmware version"
+      : "No firmware has been uploaded yet"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle>Update Device Details</DialogTitle>
+          <DialogTitle>Update firmware</DialogTitle>
           <DialogDescription>
             {device && (
               <>
-                Update Details for device: <span className="font-semibold">{device.device_name}</span>
+                Choose the firmware <span className="font-semibold">{device.device_name}</span> should install next.
               </>
             )}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="py-4">
-          <div className="space-y-4">
-            {/* Toggle between Firmware and Network ID */}
-            <div className="flex items-center gap-2 p-1 bg-gray-100 rounded-lg">
-              <Button
-                variant={updateMode === "firmware" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setUpdateMode("firmware")}
-                className="flex-1"
-              >
-                Firmware Update
-              </Button>
-              <Button
-                variant={updateMode === "network" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setUpdateMode("network")}
-                className="flex-1"
-              >
-                Network ID
-              </Button>
+        <div className="space-y-5 py-2">
+          <div className="grid grid-cols-2 gap-4 rounded-lg border bg-gray-50 p-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Installed</p>
+              <p className="font-mono text-sm font-medium">{currentFirmware || "Unknown"}</p>
             </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Waiting to install</p>
+              <div className="flex items-center gap-2">
+                <p className="font-mono text-sm font-medium">{targetFirmware || "Nothing"}</p>
+                {targetFirmware && canChange && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-xs"
+                    onClick={() => saveTarget(null)}
+                    disabled={isSaving}
+                  >
+                    Cancel update
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
 
-            {/* Firmware Update Mode */}
-            {updateMode === "firmware" && (
-              <>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium">Current Firmware</p>
-                    <p className="text-sm text-muted-foreground">{device?.current_firmware || "Not set"}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium">Target Firmware</p>
-                    <p className="text-sm text-muted-foreground">{device?.target_firmware || "Not set"}</p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="target-firmware">Select New Target Firmware</Label>
-                  <Select value={selectedTargetFirmware} onValueChange={setSelectedTargetFirmware}>
-                    <SelectTrigger id="target-firmware">
-                      <SelectValue placeholder={loadingFirmware ? "Loading firmware versions..." : "Select firmware version"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sortedFirmwareVersions.map((firmware) => (
-                        <SelectItem key={firmware.id} value={firmware.id} className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 w-full">
-                            <span>{firmware.firmware_version}</span>
-                            {getFirmwareTypeBadge(firmware.firmware_type)}
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="bg-amber-50 p-3 rounded border border-amber-200 mt-4">
-                  <p className="text-xs text-amber-800">
-                    <strong>Note:</strong> The device will download and install the new firmware on its next check-in.
-                  </p>
-                </div>
-              </>
+          <div className="space-y-2">
+            <Label htmlFor="target-firmware">New target firmware</Label>
+            {firmwareQuery.isError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p className="flex-1">
+                  Couldn&apos;t load firmware versions.{" "}
+                  {errorMessage(firmwareQuery.error, "Try again in a moment.")}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 bg-white"
+                  onClick={() => firmwareQuery.refetch()}
+                  disabled={firmwareQuery.isFetching}
+                >
+                  {firmwareQuery.isFetching ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : "Retry"}
+                </Button>
+              </div>
+            ) : (
+              <Select
+                value={selectedVersion}
+                onValueChange={setSelectedVersion}
+                disabled={!canChange || loadingVersions || versions.length === 0 || isSaving}
+              >
+                <SelectTrigger id="target-firmware">
+                  <SelectValue placeholder={placeholder} />
+                </SelectTrigger>
+                <SelectContent>
+                  {versions.map((firmware) => {
+                    const type = firmware.firmware_type?.toLowerCase() ?? ""
+                    return (
+                      <SelectItem key={firmware.id} value={firmware.firmware_version}>
+                        <div className="flex w-full items-center gap-2">
+                          <span>{firmware.firmware_version}</span>
+                          {firmwareTypeBadgeClass(type) && (
+                            <Badge className={`ml-1 capitalize ${firmwareTypeBadgeClass(type)}`}>{type}</Badge>
+                          )}
+                          {firmware.firmware_version === currentFirmware && (
+                            <span className="text-xs text-muted-foreground">installed</span>
+                          )}
+                        </div>
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
             )}
+            <p className="text-xs text-muted-foreground">
+              {canChange
+                ? "The device downloads and installs it the next time it checks in."
+                : "Only this organisation's admins and device maintainers can change a device's firmware."}
+            </p>
+          </div>
 
-            {/* Network ID Update Mode */}
-            {updateMode === "network" && (
-              <>
-                <div className="space-y-2">
-                  <div>
-                    <p className="text-sm font-medium">Current Network ID</p>
-                    <p className="text-sm text-muted-foreground">{device?.network_id || "Not set"}</p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="network-id">New Network ID</Label>
-                  <Input
-                    id="network-id"
-                    type="text"
-                    placeholder="Enter network ID"
-                    value={networkIdInput}
-                    onChange={(e) => setNetworkIdInput(e.target.value)}
-                  />
-                </div>
-
-                <div className="bg-blue-50 p-3 rounded border border-blue-200 mt-4">
-                  <p className="text-xs text-blue-800">
-                    <strong>Note:</strong> The network ID will be updated immediately.
-                  </p>
-                </div>
-              </>
-            )}
+          <div className="border-t pt-4">
+            <p className="text-xs text-muted-foreground">Network</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-mono text-sm font-medium">{device?.network_id || "Not set"}</p>
+              {changeNetworkUrl && (
+                <a
+                  href={changeNetworkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline"
+                  onClick={() => trackEvent("device_network_change_opened", { destination: APP_LINKS.deviceManagementKey })}
+                >
+                  {inApp("Change", deviceManagementName)}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Beacon copies the network from {deviceManagementName || "the device registry"} each time it syncs
+              devices, so it can only be changed there.
+            </p>
           </div>
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isUpdating}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>
+            Close
           </Button>
-          <Button
-            onClick={handleUpdate}
-            disabled={
-              isUpdating ||
-              (updateMode === "firmware" && !selectedTargetFirmware) ||
-              (updateMode === "network" && !networkIdInput.trim())
-            }
-          >
-            {isUpdating ? (
-              <>
-                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                Updating...
-              </>
-            ) : updateMode === "firmware" ? (
-              "Update Firmware"
-            ) : (
-              "Update Network ID"
-            )}
-          </Button>
+          {canChange && (
+            <Button
+              onClick={() => saveTarget(selectedVersion)}
+              disabled={isSaving || !selectedVersion || selectedVersion === targetFirmware}
+            >
+              {isSaving ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Set target firmware"
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

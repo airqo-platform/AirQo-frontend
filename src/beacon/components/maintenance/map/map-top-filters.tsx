@@ -43,7 +43,8 @@ const ERROR_MARGIN_OPTIONS = [
   { label: "Critical (>20)", value: "critical" },
 ]
 
-const GRID_ADMIN_LEVEL_OPTIONS: { label: string; value: GridAdminLevel }[] = [
+/** Grid levels the map's grid filter offers; the firmware device lists offer the same. */
+export const GRID_ADMIN_LEVEL_OPTIONS: { label: string; value: GridAdminLevel }[] = [
   { label: "Municipality", value: "Municipality" },
   { label: "county", value: "county" },
   { label: "division", value: "division" },

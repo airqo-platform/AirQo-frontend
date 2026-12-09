@@ -15,6 +15,14 @@ test("links to Vertex and Nexus follow the environment Beacon is running in", ()
   }
 })
 
+test("a device's network is changed on its Vertex page", () => {
+  assert.equal(
+    getAppLinks("production").deviceManagementDevice("6512ab"),
+    "https://vertex.airqo.net/devices/overview/6512ab"
+  )
+  assert.equal(getAppLinks("staging").deviceManagementDevice(""), "")
+})
+
 test("prompts and analytics name the companion apps", () => {
   const links = getAppLinks("production")
   assert.equal(inApp("Add a device", links.deviceManagementName), "Add a device in Vertex")

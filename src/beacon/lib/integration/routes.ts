@@ -48,6 +48,7 @@ export const EXTENSION_TITLE_PREFIXES: Array<[prefix: string, title: string]> = 
   ["/dashboard/collocation/inlab/", "In-Lab Collocation"],
   ["/dashboard/collocation/site/", "Field Collocation"],
   ["/dashboard/category/", "Device Category Details"],
+  ["/dashboard/firmware/", "Firmware Devices"],
 ]
 
 /** Administrative Panel entries, placed before Sensor Manufacturers. */
@@ -107,6 +108,7 @@ export const EXTENSION_ROUTE_TEMPLATES: string[] = [
   "/dashboard/collocation/site",
   "/dashboard/collocation/site/[id]",
   "/dashboard/firmware",
+  "/dashboard/firmware/[id]",
   "/dashboard/stock",
   "/dashboard/users",
 ]
