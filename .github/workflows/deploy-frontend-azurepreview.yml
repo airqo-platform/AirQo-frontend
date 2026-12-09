@@ -4,6 +4,10 @@ on:
   pull_request_target:
     branches:
       - staging
+    types:
+      - opened
+      - synchronize
+      - reopened
 
 env:
   RG: airqo-main-rg
@@ -15,46 +19,61 @@ env:
 permissions:
   security-events: write
   pull-requests: write
-  contents: read  
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
+  #########################################
+  # SECURITY GATE (1-CLICK APPROVAL FOR FORKS, 0 CLICKS FOR INTERNAL PRS)
+  #########################################
+
+  gate:
+    name: Verify PR preview authorization
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'pr-preview' || '' }}
+    steps:
+      - name: Authorized
+        run: echo "PR is authorized for preview deployment"
+
   #########################################
   # FORMAT BRANCH NAME
   #########################################
 
   branch-name:
+    needs: [gate]
     runs-on: ubuntu-24.04
     outputs:
-      lowercase: ${{ steps.string.outputs.lowercase }}
       sanitized: ${{ steps.sanitize.outputs.sanitized }}
-
     steps:
-      - id: string
-        uses: ASzc/change-string-case-action@v5
-        with:
-          string: ${{ github.head_ref || github.ref_name }}
-
       - name: sanitize branch name
         id: sanitize
         env:
-          RAW: ${{ steps.string.outputs.lowercase }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_NUM: ${{ github.event.pull_request.number }}
         run: |
-          SANITIZED=$(echo "$RAW" | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
+          RAW="${HEAD_REF:-$REF_NAME}"
+          LOWER="${RAW,,}"
+          SANITIZED=$(echo "$LOWER" | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
           if [ -z "$SANITIZED" ]; then
-            SANITIZED="pr${{ github.event.pull_request.number }}"
+            SANITIZED="pr${PR_NUM}"
           fi
           if [[ ! "$SANITIZED" =~ ^[a-z] ]]; then
             SANITIZED="a${SANITIZED}"
           fi
           SANITIZED="${SANITIZED:0:12}"
           SANITIZED="${SANITIZED%-}"
-          echo "sanitized=$SANITIZED" >> $GITHUB_OUTPUT
+          echo "sanitized=$SANITIZED" >> "$GITHUB_OUTPUT"
 
   #########################################
   # DETECT CHANGED SERVICES
   #########################################
 
   check:
+    needs: [gate]
     runs-on: ubuntu-24.04
     permissions:
       pull-requests: read
@@ -65,8 +84,6 @@ jobs:
       run_beacon: ${{ steps.check_files.outputs.run_beacon }}
       run_docs: ${{ steps.check_files.outputs.run_docs }}
       run_nexus: ${{ steps.check_files.outputs.run_nexus }}
-
-
     steps:
       - name: check modified frontends
         id: check_files
@@ -77,34 +94,20 @@ jobs:
           gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files \
             --paginate --jq '.[].filename' | tee files.txt
 
-          echo "run_calibrate_app=false" >>$GITHUB_OUTPUT
-          echo "run_website=false" >>$GITHUB_OUTPUT
-          echo "run_vertex=false" >>$GITHUB_OUTPUT
-          echo "run_beacon=false" >>$GITHUB_OUTPUT
-          echo "run_docs=false" >>$GITHUB_OUTPUT
-          echo "run_nexus=false" >>$GITHUB_OUTPUT
+          for key in run_calibrate_app run_website run_vertex run_beacon run_docs run_nexus; do
+            echo "${key}=false" >> "$GITHUB_OUTPUT"
+          done
 
-          while IFS= read -r file
-          do
-            echo $file
-            if [[ $file == src/calibrate/* ]]; then
-              echo "run_calibrate_app=true" >>$GITHUB_OUTPUT
-            fi
-            if [[ $file == src/nexus/* ]]; then
-              echo "run_nexus=true" >>$GITHUB_OUTPUT
-            fi
-            if [[ $file == src/website/* ]]; then
-              echo "run_website=true" >>$GITHUB_OUTPUT
-            fi
-            if [[ $file == src/vertex/* ]]; then
-              echo "run_vertex=true" >>$GITHUB_OUTPUT
-            fi
-            if [[ $file == src/beacon/* ]]; then
-              echo "run_beacon=true" >>$GITHUB_OUTPUT
-            fi
-            if [[ $file == src/docs-website/* ]]; then
-              echo "run_docs=true" >>$GITHUB_OUTPUT
-            fi
+          while IFS= read -r file; do
+            echo "$file"
+            case "$file" in
+              src/calibrate/*)    echo "run_calibrate_app=true" >> "$GITHUB_OUTPUT" ;;
+              src/nexus/*)        echo "run_nexus=true" >> "$GITHUB_OUTPUT" ;;
+              src/website/*)      echo "run_website=true" >> "$GITHUB_OUTPUT" ;;
+              src/vertex/*)       echo "run_vertex=true" >> "$GITHUB_OUTPUT" ;;
+              src/beacon/*)       echo "run_beacon=true" >> "$GITHUB_OUTPUT" ;;
+              src/docs-website/*) echo "run_docs=true" >> "$GITHUB_OUTPUT" ;;
+            esac
           done < files.txt
 
   #########################################
@@ -117,12 +120,13 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - name: Azure Login
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -138,14 +142,13 @@ jobs:
           docker build . \
             --build-arg API_URL=${{ secrets.WEBSITE_STAGE_API_URL }} \
             --build-arg NEXT_PUBLIC_GA_MEASUREMENT_ID=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_GA_MEASUREMENT_ID }} \
-            --build-arg NEXT_PUBLIC_HCAPTCHA_SITE_KEY=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_HCAPTCHA_SITE_KEY }} \
+            --build-arg NEXT_PUBLIC_HCAPTCHA_SITE_KEY=${{ secrets.WEBSITE_STAGE_HCAPTCHA_SITE_KEY }} \
             --build-arg NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }} \
             --build-arg NEXT_PUBLIC_SITE_URL=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_SITE_URL }} \
             --build-arg OPENALEX_API_KEY=${{ secrets.WEBSITE_STAGE_OPENALEX_API_KEY }} \
             --tag ${{ env.REGISTRY_URL }}/website-pr-preview:${{ github.event.pull_request.head.sha }}
           docker push ${{ env.REGISTRY_URL }}/website-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Website image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -159,23 +162,21 @@ jobs:
 
       - name: Upload Website scan results to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
-       # Skip this step entirely if the pull request originates from a fork 
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: website-preview # Unique identifier for Website alerts
-# ================== END OF TRIVY SCAN ==================
+          category: website-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-website-preview"
           ENV_VARS="SECRET=${{ secrets.WEBSITE_SECRET }} API_URL=${{ secrets.WEBSITE_STAGE_API_URL }} OPENCAGE_API_KEY=${{ secrets.WEBSITE_STAGE_OPENCAGE_API_KEY }} API_TOKEN=${{ secrets.WEBSITE_STAGE_API_TOKEN }} SLACK_WEBHOOK_URL=${{ secrets.WEBSITE_STAGE_SLACK_WEBHOOK_URL }} SLACK_CHANNEL=${{ secrets.WEBSITE_STAGE_SLACK_CHANNEL }} NEXT_PUBLIC_HCAPTCHA_SITE_KEY=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_HCAPTCHA_SITE_KEY }} NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }} NEXT_PUBLIC_GA_MEASUREMENT_ID=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_GA_MEASUREMENT_ID }} GOOGLE_SITE_VERIFICATION=${{ secrets.WEBSITE_STAGE_GOOGLE_SITE_VERIFICATION }} NEXT_PUBLIC_SITE_URL=${{ secrets.WEBSITE_STAGE_NEXT_PUBLIC_SITE_URL }} OPENALEX_API_KEY=${{ secrets.WEBSITE_STAGE_OPENALEX_API_KEY }}"
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/website-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -187,16 +188,15 @@ jobs:
             --env-vars $ENV_VARS
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-website-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   website-pr-comment:
     needs: [check, website]
@@ -204,13 +204,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.website.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure website changes available for preview [here](${{ needs.website.outputs.url }})'
+              body: `New azure website changes available for preview [here](${process.env.PREVIEW_URL})`
             })
 
   #########################################
@@ -224,13 +226,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - name: Azure Login
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -251,7 +254,6 @@ jobs:
           docker build -t ${{ env.REGISTRY_URL }}/beacon-pr-preview:${{ github.event.pull_request.head.sha }} src/beacon
           docker push ${{ env.REGISTRY_URL }}/beacon-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Beacon image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -265,25 +267,23 @@ jobs:
 
       - name: Upload Beacon scan results to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
-     # Skip this step entirely if the pull request originates from a fork 
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: beacon-preview # Unique identifier for Beacon alerts
-# ================== END OF TRIVY SCAN ==================
+          category: beacon-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-beacon-preview"
 
           mapfile -t ENV_VARS < <(jq -r 'to_entries[] | "\(.key)=\(.value|tostring)"' secrets.json)
 
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/beacon-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -295,30 +295,31 @@ jobs:
             --env-vars "${ENV_VARS[@]}"
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-beacon-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   beacon-pr-comment:
     needs: [check, beacon]
     if: needs.check.outputs.run_beacon == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.beacon.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure beacon changes available for preview [here](${{ needs.beacon.outputs.url }})'
+              body: `New azure beacon changes available for preview [here](${process.env.PREVIEW_URL})`
             })
 
   #########################################
@@ -332,13 +333,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -358,7 +360,6 @@ jobs:
           docker build -t ${{ env.REGISTRY_URL }}/calibrate-app-pr-preview:${{ github.event.pull_request.head.sha }} src/calibrate
           docker push ${{ env.REGISTRY_URL }}/calibrate-app-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Calibrate image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -375,21 +376,20 @@ jobs:
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: calibrate-preview # Unique identifier for Calibrate alerts
-# ================== END OF TRIVY SCAN ==================
+          category: calibrate-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-calibrate-app-preview"
 
           mapfile -t ENV_VARS < <(jq -r 'to_entries[] | "\(.key)=\(.value|tostring)"' secrets.json)
 
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/calibrate-app-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -401,30 +401,31 @@ jobs:
             --env-vars "${ENV_VARS[@]}"
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-calibrate-app-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   calibrate-pr-comment:
     needs: [check, calibrate_app]
     if: needs.check.outputs.run_calibrate_app == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.calibrate_app.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure calibrate_app changes available for preview [here](${{ needs.calibrate_app.outputs.url }})'
+              body: `New azure calibrate_app changes available for preview [here](${process.env.PREVIEW_URL})`
             })
 
   #########################################
@@ -438,13 +439,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -453,8 +455,9 @@ jobs:
       - run: az acr login --name airqoacr
 
       - name: Pull secrets from Key Vault
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-nexus-preview"
 
           DEFAULT_DOMAIN=$(az containerapp env show \
@@ -481,7 +484,6 @@ jobs:
           docker build -t ${{ env.REGISTRY_URL }}/nexus-pr-preview:${{ github.event.pull_request.head.sha }} src/nexus
           docker push ${{ env.REGISTRY_URL }}/nexus-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Nexus image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -498,15 +500,14 @@ jobs:
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: nexus-preview # Unique identifier for Nexus alerts
-# ================== END OF TRIVY SCAN ==================
+          category: nexus-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-nexus-preview"
 
           DEFAULT_DOMAIN=$(az containerapp env show \
@@ -524,7 +525,7 @@ jobs:
           jq -e '((.NEXTAUTH_SECRET // .AUTH_SECRET) | length > 0)' secrets.json >/dev/null
 
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/nexus-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -536,7 +537,7 @@ jobs:
             --env-vars "${ENV_VARS[@]}"
 
           az containerapp update \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --replace-env-vars "${ENV_VARS[@]}"
 
@@ -545,37 +546,38 @@ jobs:
             echo "NextAuth providers endpoint returned HTTP $AUTH_STATUS"
             cat /tmp/nextauth-providers.json || true
             az containerapp logs show \
-              --name $APP \
+              --name "$APP" \
               --resource-group ${{ env.RG }} \
               --tail 80 || true
             exit 1
           fi
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-nexus-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   nexus-pr-comment:
     needs: [check, nexus]
     if: needs.check.outputs.run_nexus == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.nexus.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure nexus changes available for preview [here](${{ needs.nexus.outputs.url }})'
+              body: `New azure nexus changes available for preview [here](${process.env.PREVIEW_URL})`
             })
 
   #########################################
@@ -589,13 +591,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -604,8 +607,9 @@ jobs:
       - run: az acr login --name airqoacr
 
       - name: Pull secrets from Key Vault
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-vertex-preview"
 
           DEFAULT_DOMAIN=$(az containerapp env show \
@@ -632,7 +636,6 @@ jobs:
           docker build -t ${{ env.REGISTRY_URL }}/vertex-pr-preview:${{ github.event.pull_request.head.sha }} src/vertex
           docker push ${{ env.REGISTRY_URL }}/vertex-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Vertex image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -649,15 +652,14 @@ jobs:
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: vertex-preview # Unique identifier for Vertex alerts
-# ================== END OF TRIVY SCAN ==================
+          category: vertex-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-vertex-preview"
 
           DEFAULT_DOMAIN=$(az containerapp env show \
@@ -675,7 +677,7 @@ jobs:
           jq -e '((.NEXTAUTH_SECRET // .AUTH_SECRET) | length > 0)' secrets.json >/dev/null
 
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/vertex-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -687,12 +689,12 @@ jobs:
             --env-vars "${ENV_VARS[@]}"
 
           az containerapp update \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --replace-env-vars "${ENV_VARS[@]}"
 
           az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query "properties.template.containers[0].env[].name" \
             -o tsv | sort
@@ -702,37 +704,38 @@ jobs:
             echo "NextAuth providers endpoint returned HTTP $AUTH_STATUS"
             cat /tmp/nextauth-providers.json || true
             az containerapp logs show \
-              --name $APP \
+              --name "$APP" \
               --resource-group ${{ env.RG }} \
               --tail 80 || true
             exit 1
           fi
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-vertex-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   vertex-pr-comment:
     needs: [check, vertex]
     if: needs.check.outputs.run_vertex == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.vertex.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure vertex changes available for preview [here](${{ needs.vertex.outputs.url }})'
+              body: `New azure vertex changes available for preview [here](${process.env.PREVIEW_URL})`
             })
 
   #########################################
@@ -746,13 +749,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       url: ${{ steps.preview.outputs.url }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -772,7 +776,6 @@ jobs:
           docker build -t ${{ env.REGISTRY_URL }}/docs-pr-preview:${{ github.event.pull_request.head.sha }} src/docs-website
           docker push ${{ env.REGISTRY_URL }}/docs-pr-preview:${{ github.event.pull_request.head.sha }}
 
-# ================= START OF TRIVY SCAN =================
       - name: Scan Docs image for vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -789,21 +792,20 @@ jobs:
         if: always() && github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: trivy-results.sarif
-          # Formats the reference explicitly as a fully qualified pull request path
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           sha: ${{ github.event.pull_request.head.sha }}
-          category: docs-preview # Unique identifier for Docs alerts
-# ================== END OF TRIVY SCAN ==================
+          category: docs-preview
 
       - name: Deploy Container App
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-docs-preview"
 
           mapfile -t ENV_VARS < <(jq -r 'to_entries[] | "\(.key)=\(.value|tostring)"' secrets.json)
 
           az containerapp up \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --environment ${{ env.PR_PREVIEW_ENV }} \
             --image ${{ env.REGISTRY_URL }}/docs-pr-preview:${{ github.event.pull_request.head.sha }} \
@@ -815,28 +817,29 @@ jobs:
             --env-vars "${ENV_VARS[@]}"
 
       - id: preview
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
           APP="${BRANCH}-docs-preview"
-
           URL=$(az containerapp show \
-            --name $APP \
+            --name "$APP" \
             --resource-group ${{ env.RG }} \
             --query properties.configuration.ingress.fqdn -o tsv)
-
-          echo "url=https://$URL" >> $GITHUB_OUTPUT
+          echo "url=https://$URL" >> "$GITHUB_OUTPUT"
 
   docs-pr-comment:
     needs: [check, docs]
     if: needs.check.outputs.run_docs == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
+        env:
+          PREVIEW_URL: ${{ needs.docs.outputs.url }}
         with:
           script: |
             github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: 'New azure docs changes available for preview [here](${{ needs.docs.outputs.url }})'
+              body: `New azure docs changes available for preview [here](${process.env.PREVIEW_URL})`
             })
