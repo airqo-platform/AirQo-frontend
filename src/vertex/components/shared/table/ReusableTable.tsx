@@ -549,6 +549,13 @@ interface ReusableTableProps<T extends TableItem> {
   sortable?: boolean;
   pageSizeOptions?: number[];
   searchableColumns?: string[] | null;
+  /**
+   * "fuzzy" (default) tolerates typos, so `airqo_g5241` also finds g5242 and
+   * g5214. "contains" keeps only rows where one searchable column holds every
+   * word typed, in API order: use it where near-identical names (device names,
+   * batch names) must not be confused.
+   */
+  searchMode?: "fuzzy" | "contains";
   loading?: boolean;
   loadingComponent?: ReactNode;
   multiSelect?: boolean;
@@ -615,6 +622,7 @@ const ReusableTable = <T extends TableItem>({
   sortable = true,
   pageSizeOptions = [5, 10, 20, 50, 100],
   searchableColumns = null,
+  searchMode = "fuzzy",
   loading = false,
   loadingComponent = null,
   multiSelect = false,
@@ -1042,6 +1050,16 @@ const ReusableTable = <T extends TableItem>({
         return "";
       };
 
+      if (searchMode === "contains") {
+        const words = searchTerm.trim().toLowerCase().split(/\s+/);
+        return result.filter((item) =>
+          fuseKeys.some((key) => {
+            const field = getSearchableString(item, key).toLowerCase();
+            return words.every((word) => field.includes(word));
+          })
+        );
+      }
+
       const fuseData = result.map((item) => {
         const obj: Record<string, string> = {};
         fuseKeys.forEach((key) => {
@@ -1068,7 +1086,7 @@ const ReusableTable = <T extends TableItem>({
     }
 
     return result;
-  }, [data, filterValues, searchableColumns, searchTerm, columns, serverSidePagination]);
+  }, [data, filterValues, searchableColumns, searchMode, searchTerm, columns, serverSidePagination]);
 
   const clientSortedData = useMemo(() => {
     if (serverSidePagination || !sortConfig.key) return filteredData;

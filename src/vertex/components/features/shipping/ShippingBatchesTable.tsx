@@ -85,6 +85,7 @@ const ShippingBatchesTable: React.FC = () => {
             }
             onRowClick={(batch) => router.push(`/admin/shipping/${batch._id}`)}
             searchableColumns={['batch_name']}
+            searchMode="contains"
         />
     );
 };
