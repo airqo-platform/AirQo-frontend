@@ -13,7 +13,7 @@ const MAX_RECENT_PAGES = 4;
 const STORAGE_KEY = 'vertex_recently_visited';
 
 // Helper to determine the canonical parent route and label
-const getCanonicalRoute = (pathname: string): { label: string; href: string } | null => {
+export const getCanonicalRoute = (pathname: string): { label: string; href: string } | null => {
   // Admin modules
   if (pathname.includes('/admin/networks')) {
     return { label: 'Sensor Manufacturers', href: '/admin/networks' };
@@ -34,7 +34,10 @@ const getCanonicalRoute = (pathname: string): { label: string; href: string } | 
   if (pathname === ROUTE_LINKS.HOME) return { label: 'Home', href: ROUTE_LINKS.HOME };
   
   if (pathname.includes('/devices/my-devices')) return { label: 'My Devices', href: ROUTE_LINKS.MY_DEVICES };
-  if (pathname.includes('/devices/overview')) return { label: 'Device Overview', href: ROUTE_LINKS.ORG_ASSETS };
+  if (pathname.includes('/devices/overview')) return { label: 'Devices', href: ROUTE_LINKS.ORG_ASSETS };
+  if (pathname.startsWith('/sites/my-sites')) return { label: 'My Sites', href: ROUTE_LINKS.MY_SITES };
+  if (pathname.startsWith('/sites/overview')) return { label: 'Sites', href: ROUTE_LINKS.ORG_SITES };
+  if (pathname.startsWith(ROUTE_LINKS.DEVICE_COHORTS)) return { label: 'Cohorts', href: ROUTE_LINKS.DEVICE_COHORTS };
 
   return null;
 };

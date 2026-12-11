@@ -2,50 +2,85 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Plus, Upload, AlertTriangle } from "lucide-react";
 import { useAppSelector } from "@/core/redux/hooks";
 import { PERMISSIONS } from "@/core/permissions/constants";
 import { useUserContext } from "@/core/hooks/useUserContext";
-import { usePermissions, usePermissionDescription } from "@/core/hooks/usePermissions";
-import ReusableButton from "@/components/shared/button/ReusableButton";
+import { usePermission, usePermissions, usePermissionDescription } from "@/core/hooks/usePermissions";
 import ReusableDialog from "@/components/shared/dialog/ReusableDialog";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDevices, useMyDevices } from "@/core/hooks/useDevices";
 import { useGroupCohorts, usePersonalUserCohorts } from "@/core/hooks/useCohorts";
 import { useQueryClient } from "@tanstack/react-query";
-import ContextHeader from "@/components/features/home/context-header";
 import NetworkVisibilityCard from "@/components/features/home/network-visibility-card";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import OnboardingChecklistWrapper from "@/components/onboarding-checklist";
-import HomeEmptyState from "@/components/features/home/HomeEmptyState";
+import {
+  BeaconCard,
+  FeatureGrid,
+  HomeHeader,
+  RecentPages,
+  SectionTitle,
+} from "@/components/features/home/home-sections";
+import {
+  getAdminFeatures,
+  getDevicesHref,
+  getHomeFeatures,
+  getHomeTips,
+  type HomeFeature,
+} from "@/components/features/home/home-features";
 import { cn } from "@/lib/utils";
 import { Device } from "@/app/types/devices";
 import { useGroupDetails } from "@/core/hooks/useGroups";
 import { useOnboarding } from "@/core/hooks/useOnboarding";
+import { getCanonicalRoute, useRecentlyVisited } from "@/core/hooks/useRecentlyVisited";
+import { isRouteAccessible } from "@/core/hooks/useContextAwareRouting";
+import { useDetectedPlatform } from "@/core/hooks/useDetectedPlatform";
+import { getBeaconUrl } from "@/core/utils/beaconHealth";
+import { ANALYTICS_BASE_URL, getEnvironmentAwareUrl } from "@/core/urls";
+import { ROUTE_LINKS } from "@/core/routes";
+import { formatTitle } from "@/components/features/org-picker/organization-picker";
 import ReusableToast from "@/components/shared/toast/ReusableToast";
+import vertexConfig from "@/vertex.config";
 import { trackEvent } from "@/lib/track";
+
+const MAX_RECENT_PAGES = 3;
+const TOTAL_STEPS = 3;
 
 // ─── Skeletons ────────────────────────────────────────────────────────────────
 
 const StatsSkeleton = () => (
-  <div className="space-y-4">
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
-      {[1, 2, 3, 4].map((i) => (
-        <div key={i} className="md:col-span-1 lg:col-span-1">
-          <div className="rounded-lg bg-white dark:bg-gray-800 border p-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-12 w-12 rounded-xl" />
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-3 w-32" />
-                </div>
-              </div>
-              <Skeleton className="h-10 w-16" />
+  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 w-full">
+    {[1, 2, 3, 4, 5].map((i) => (
+      <div key={i} className="rounded-lg bg-white dark:bg-gray-800 border p-6">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-12 w-12 rounded-xl" />
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-3 w-32" />
             </div>
           </div>
+          <Skeleton className="h-10 w-16" />
         </div>
+      </div>
+    ))}
+  </div>
+);
+
+const HomeSkeleton = () => (
+  <div className="space-y-8" role="status" aria-label="Loading your home page">
+    <div className="space-y-2">
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-8 w-80 max-w-full" />
+      <Skeleton className="h-4 w-96 max-w-full" />
+    </div>
+    <StatsSkeleton />
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[1, 2, 3, 4].map((i) => (
+        <Skeleton key={i} className="h-28 rounded-lg" />
       ))}
     </div>
   </div>
@@ -59,6 +94,14 @@ const DashboardStatsCards = dynamic(
   })),
   { ssr: false, loading: () => <StatsSkeleton /> }
 );
+
+const HomeTip = dynamic(() => import("@/components/features/home/home-tip"), {
+  ssr: false,
+  loading: () => <div className="min-h-28 rounded-xl border border-primary/15 bg-primary/[0.03]" />,
+});
+
+// Only fetched when someone asks for the tour
+const HomeTour = dynamic(() => import("@/components/features/home/home-tour"), { ssr: false });
 
 const ClaimDeviceModal = dynamic(
   () => import("@/components/features/claim/claim-device-modal"),
@@ -80,6 +123,14 @@ const LoginFeedbackToast = dynamic(
   { ssr: false }
 );
 
+// ─── Small pieces ─────────────────────────────────────────────────────────────
+
+/** "Paul" from an account stored as "paul", without upsetting "McDonald" or "élodie". */
+const toFirstName = (value?: string) =>
+  (value || "there").replace(/(^|\s)\S/g, (start) => start.toUpperCase());
+
+const FOOTER_LINK_CLASSES = "rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+
 // ─── Page component ───────────────────────────────────────────────────────────
 
 const WelcomePage = () => {
@@ -90,6 +141,9 @@ const WelcomePage = () => {
     hasError,
     error,
     isLoading: isLoadingUserContext,
+    isPersonalContext,
+    getContextPermissions,
+    getSidebarConfig,
   } = useUserContext();
 
   const [isClaimModalOpen, setIsClaimModalOpen] = React.useState(false);
@@ -97,13 +151,15 @@ const WelcomePage = () => {
   const [justCompletedClaim, setJustCompletedClaim] = React.useState(false);
   const [isAddDeviceChoiceOpen, setIsAddDeviceChoiceOpen] = React.useState(false);
   const [isAssignCohortModalOpen, setIsAssignCohortModalOpen] = React.useState(false);
+  const [isTourOpen, setIsTourOpen] = React.useState(false);
   const [newlyClaimedDevice, setNewlyClaimedDevice] = React.useState<Pick<Device, "_id" | "name" | "long_name">[] | undefined
   >();
-  const [accordionItems, setAccordionItems] = React.useState<string[]>(["stats", "visibility"]);
   const [highlightVisibility, setHighlightVisibility] = React.useState(false);
-  const visibilityRef = React.useRef<HTMLDivElement>(null);
+  const visibilityRef = React.useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const isMounted = React.useRef(true);
+  const { visitedPages } = useRecentlyVisited();
+  const { isElectron } = useDetectedPlatform();
 
   React.useEffect(() => {
     isMounted.current = true;
@@ -136,6 +192,9 @@ const WelcomePage = () => {
   const permissionsMap = usePermissions(permissionsToCheck);
   const canClaimDevice = permissionsMap[PERMISSIONS.DEVICE.CLAIM];
   const claimDevicePermissionDescription = usePermissionDescription(PERMISSIONS.DEVICE.CLAIM);
+  const canViewMembers = usePermission(PERMISSIONS.MEMBER.VIEW);
+  const canViewRoles = usePermission(PERMISSIONS.ROLE.VIEW);
+  const contextPermissions = getContextPermissions();
 
   // ── Device data ────────────────────────────────────────────────────────────
   const { devices: groupDevices, isLoading: isLoadingGroupDevices } = useDevices({
@@ -169,7 +228,7 @@ const WelcomePage = () => {
 
   const autoSteps = React.useMemo(() => {
     if (!orgId) return [];
-    
+
     const steps: string[] = [];
     if (hasDevices) {
       steps.push("add-device", "assign-cohort");
@@ -183,10 +242,65 @@ const WelcomePage = () => {
     return Array.from(new Set([...(activeChecklistState.completedSteps || []), ...autoSteps]));
   }, [activeChecklistState.completedSteps, autoSteps]);
 
-  const TOTAL_STEPS = 3;
   const allStepsComplete = visuallyCompletedSteps.length >= TOTAL_STEPS;
   const isLoadingGroupDetailsSafe = userScope === "organisation" && isLoadingGroupDetails;
   const showChecklist = !allStepsComplete && !activeChecklistState.dismissed && !isLoadingGroupDetailsSafe && !activeChecklistState.isMissing;
+
+  // ── Where Home can send people ─────────────────────────────────────────────
+  const organisationName = formatTitle(activeGroup?.grp_title || "");
+  // Organisation slug used by Nexus: lowercase, spaces/underscores as dashes
+  const orgSlug = activeGroup?.grp_title?.toLowerCase().trim().replace(/[\s_]+/g, "-");
+  // Same rule as the Administrative Panel in the main menu
+  const canViewAdminPanel = isPersonalContext && !!contextPermissions.canViewNetworks;
+  const beaconHref = getBeaconUrl("/dashboard/home", activeGroup?.grp_title);
+  const showDesktopApp = vertexConfig.features.desktopDownload && !isElectron;
+
+  const features = getHomeFeatures({
+    isPersonalContext,
+    organisationName,
+    canViewDevices: !!contextPermissions.canViewDevices,
+    canViewSites: !!contextPermissions.canViewSites,
+    canViewMembers: !!canViewMembers,
+    canViewRoles: !!canViewRoles,
+    membersHref: orgSlug ? `${ANALYTICS_BASE_URL}/org/${orgSlug}/members` : "",
+    rolesHref: orgSlug ? `${ANALYTICS_BASE_URL}/org/${orgSlug}/roles` : "",
+  });
+
+  const adminFeatures = canViewAdminPanel
+    ? getAdminFeatures({
+        canViewNetworks: !!contextPermissions.canViewNetworks,
+        canViewDevices: !!contextPermissions.canViewDevices,
+        canViewSites: !!contextPermissions.canViewSites,
+        canViewShipping: !!contextPermissions.canViewShipping,
+        networkRequests: vertexConfig.features.networkRequests,
+        siteManagement: vertexConfig.features.siteManagement,
+        shipping: vertexConfig.features.shipping,
+      })
+    : [];
+
+  const tips = getHomeTips({
+    isPersonalContext,
+    canViewDevices: !!contextPermissions.canViewDevices,
+    beaconHref,
+    showDesktopApp,
+  });
+
+  const sidebarConfig = getSidebarConfig();
+  const recentPages = visitedPages
+    .filter((page) => page.href !== ROUTE_LINKS.HOME)
+    .filter((page) => (page.href.startsWith("/admin") ? canViewAdminPanel : isRouteAccessible(page.href, sidebarConfig)))
+    // Labels are stored with the page, so older entries pick up today's names
+    .map((page) => ({ ...page, label: getCanonicalRoute(page.href)?.label ?? page.label }))
+    .slice(0, MAX_RECENT_PAGES)
+    // Cohorts and Sites exist both in the workspace and in the admin panel
+    .map((page, _, pages) =>
+      page.href.startsWith("/admin") &&
+      pages.some((other) => other.label === page.label && !other.href.startsWith("/admin"))
+        ? { ...page, label: `${page.label} (admin)` }
+        : page
+    );
+
+  // ── Actions ────────────────────────────────────────────────────────────────
 
   const openAddDeviceChoice = React.useCallback(() => {
     trackEvent("home_action_selected", { action: "add_device", source: "checklist" });
@@ -199,10 +313,6 @@ const WelcomePage = () => {
   }, []);
 
   const handleGoToVisibility = React.useCallback(() => {
-    setAccordionItems(prev =>
-      prev.includes("visibility") ? prev : [...prev, "visibility"]
-    );
-
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         visibilityRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -216,6 +326,17 @@ const WelcomePage = () => {
     trackEvent("home_action_selected", { action: "set_visibility", source: "checklist" });
     handleGoToVisibility();
   }, [handleGoToVisibility]);
+
+  const handleFeatureAction = React.useCallback((feature: HomeFeature) => {
+    if (feature.action === "add_device") setIsAddDeviceChoiceOpen(true);
+  }, []);
+
+  const startTour = React.useCallback(() => {
+    trackEvent("home_action_selected", { action: "start_tour" });
+    setIsTourOpen(true);
+  }, []);
+
+  const closeTour = React.useCallback(() => setIsTourOpen(false), []);
 
   const openClaimModal = React.useCallback(() => {
     if (justCompletedClaim) return;
@@ -272,9 +393,6 @@ const WelcomePage = () => {
     setNewlyClaimedDevice(undefined);
   }, [updateChecklist]);
 
-
-
-
   // ── Early returns ──────────────────────────────────────────────────────────
 
   if (hasError) {
@@ -287,21 +405,6 @@ const WelcomePage = () => {
       </div>
     );
   }
-
-  // ── Derived state ──────────────────────────────────────────────────────────
-
-  const hasNoDevicesOrCohorts = !hasDevices && !hasCohorts;
-
-
-
-  const showClaimDevice = (() => {
-    switch (userContext) {
-      case "personal":
-      case "external-org":
-      default:
-        return true;
-    }
-  })();
 
   const renderSharedModals = () => (
     <>
@@ -372,6 +475,8 @@ const WelcomePage = () => {
           </button>
         </div>
       </ReusableDialog>
+
+      {isTourOpen && <HomeTour onClose={closeTour} />}
     </>
   );
 
@@ -383,162 +488,264 @@ const WelcomePage = () => {
   if (isLoading) {
     return (
       <>
-        <div>
-          <div className="mb-8 relative overflow-hidden md:px-16 md:py-10 rounded-lg mx-auto bg-white dark:bg-gray-800 border p-8">
-            <div className="space-y-3">
-              <Skeleton className="h-10 w-3/4" />
-              <Skeleton className="h-6 w-1/2" />
-            </div>
-          </div>
-          <div className="mb-10">
-            <StatsSkeleton />
-          </div>
-          <div className="mb-10">
-            <Skeleton className="h-7 w-32 mb-4" />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-5">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          </div>
+        <HomeSkeleton />
+        {renderSharedModals()}
+      </>
+    );
+  }
+
+  // ── Shared sections ────────────────────────────────────────────────────────
+
+  const firstName = toFirstName(
+    (session?.user as { firstName?: string } | undefined)?.firstName ||
+      user?.firstName ||
+      user?.userName?.split("@")[0]
+  );
+
+  const workspace = isPersonalContext ? (
+    <>
+      You&apos;re in <span className="font-semibold text-foreground">your personal workspace</span>. Devices here
+      are the ones you own.
+    </>
+  ) : (
+    <>
+      You&apos;re in the <span className="font-semibold text-foreground">{organisationName || "organisation"}</span>{" "}
+      workspace. Devices here belong to the organisation.
+    </>
+  );
+
+  const checklist = showChecklist ? (
+    // -mb-6 cancels the checklist's own bottom margin, so it spaces like every other section
+    <div data-tour="home-setup" className="-mb-6">
+      <OnboardingChecklistWrapper
+        autoCompletedSteps={autoSteps}
+        onAddDevice={openAddDeviceChoice}
+        onGoToCohorts={openAssignCohort}
+        onGoToVisibility={goToVisibilityFromChecklist}
+        canClaimDevice={canClaimDevice}
+        isLoadingGroupDetailsSafe={isLoadingGroupDetailsSafe}
+        missingPermission={PERMISSIONS.DEVICE.CLAIM}
+        missingPermissionDescription={claimDevicePermissionDescription}
+      />
+    </div>
+  ) : null;
+
+  const adminSection = adminFeatures.length > 0 && (
+    <section aria-labelledby="home-admin-title" className="space-y-3" data-tour="home-admin">
+      <SectionTitle id="home-admin-title">Administration</SectionTitle>
+      <FeatureGrid features={adminFeatures} source="admin" onAction={handleFeatureAction} />
+    </section>
+  );
+
+  const footer = (
+    <nav aria-label="More options" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-medium">
+      {showDesktopApp && (
+        <Link
+          href={ROUTE_LINKS.DOWNLOAD}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => trackEvent("app_link_opened", { destination: "desktop_download", source: "home_footer" })}
+          className={FOOTER_LINK_CLASSES}
+        >
+          Get the desktop app
+        </Link>
+      )}
+      <a
+        href={getEnvironmentAwareUrl("https://analytics.airqo.net/")}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => trackEvent("app_link_opened", { destination: "nexus", source: "home_footer" })}
+        className={FOOTER_LINK_CLASSES}
+      >
+        View air quality in Nexus
+      </a>
+      <a
+        href={`${ANALYTICS_BASE_URL}/request-organization`}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => trackEvent("app_link_opened", { destination: "nexus", source: "home_request_organization" })}
+        className={FOOTER_LINK_CLASSES}
+      >
+        Request a new organisation
+      </a>
+    </nav>
+  );
+
+  // ── No devices or cohorts yet: what to do first, then what Vertex can do ────
+
+  if (!hasDevices && !hasCohorts) {
+    return (
+      <>
+        <div className="space-y-8 pb-6">
+          <HomeHeader
+            greeting={`Welcome, ${firstName}`}
+            title="Set up your workspace"
+            workspace={workspace}
+            onStartTour={startTour}
+          />
+
+          {checklist ?? (
+            <section aria-labelledby="home-first-device-title" className="space-y-3" data-tour="home-setup">
+              <SectionTitle id="home-first-device-title">Add your first device</SectionTitle>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card className="flex flex-col gap-3 p-6">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="text-base font-semibold text-foreground">Claim an AirQo device</h3>
+                  <p className="flex-1 text-sm text-muted-foreground">
+                    Received an AirQo sensor? Claim it with its device name or the QR code on its label.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackEvent("home_action_selected", { action: "claim_device", source: "empty_state" });
+                      setIsClaimModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    Claim AirQo Device
+                  </button>
+                </Card>
+                <Card className="flex flex-col gap-3 p-6">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Upload className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="text-base font-semibold text-foreground">Register a non-AirQo device</h3>
+                  <p className="flex-1 text-sm text-muted-foreground">
+                    Using a sensor from another manufacturer? Register it on its own, or many at once from a CSV.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackEvent("home_action_selected", { action: "register_device", source: "empty_state" });
+                      setIsImportModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 self-start rounded-md border border-primary/30 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    Register Non-AirQo Device
+                  </button>
+                </Card>
+              </div>
+            </section>
+          )}
+
+          <section aria-labelledby="home-jump-title" className="space-y-3" data-tour="home-jump">
+            <SectionTitle id="home-jump-title">What you can do in Vertex</SectionTitle>
+            {/* Adding a device already has its own section above */}
+            <FeatureGrid
+              features={features.filter((feature) => feature.action !== "add_device")}
+              source="setup"
+              onAction={handleFeatureAction}
+            />
+          </section>
+
+          {adminSection}
+          {footer}
         </div>
         {renderSharedModals()}
       </>
     );
   }
 
-  const renderMainContent = () => {
-    if (hasNoDevicesOrCohorts) {
-      if (showChecklist) {
-        return (
-          <div className="flex-1">
-            <ContextHeader />
-            <OnboardingChecklistWrapper
-              autoCompletedSteps={autoSteps}
-              onAddDevice={openAddDeviceChoice}
-              onGoToCohorts={openAssignCohort}
-              onGoToVisibility={goToVisibilityFromChecklist}
-              canClaimDevice={canClaimDevice}
-              isLoadingGroupDetailsSafe={isLoadingGroupDetailsSafe}
-              missingPermission={PERMISSIONS.DEVICE.CLAIM}
-              missingPermissionDescription={claimDevicePermissionDescription}
-            />
-          </div>
-        );
-      }
-      return <HomeEmptyState />;
-    }
+  // ── Devices or cohorts already: how things are, and where to go next ──────
 
-    return (
-      <div className="mb-6 flex-1">
-        <ContextHeader />
-
-        <OnboardingChecklistWrapper
-          autoCompletedSteps={autoSteps}
-          onAddDevice={openAddDeviceChoice}
-          onGoToCohorts={openAssignCohort}
-          onGoToVisibility={goToVisibilityFromChecklist}
-          canClaimDevice={canClaimDevice}
-          isLoadingGroupDetailsSafe={isLoadingGroupDetailsSafe}
-          missingPermission={PERMISSIONS.DEVICE.CLAIM}
-          missingPermissionDescription={claimDevicePermissionDescription}
+  return (
+    <>
+      <div className="space-y-8 pb-6">
+        <HomeHeader
+          greeting={`Welcome back, ${firstName}`}
+          title="What would you like to do?"
+          workspace={workspace}
+          onStartTour={startTour}
         />
 
-        {showClaimDevice && (
-          <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-            <h1 className="text-2xl">Home</h1>
-            <div className="flex gap-3">
-              <ReusableButton
-                variant="filled"
-                disabled={!canClaimDevice}
-                permission={PERMISSIONS.DEVICE.CLAIM}
-                onClick={() => {
-                  trackEvent("home_action_selected", { action: "claim_device", source: "header" });
-                  setIsClaimModalOpen(true);
-                }}
-                Icon={Plus}
+        {checklist}
+
+        <section aria-labelledby="home-status-title" className="space-y-3" data-tour="home-status">
+          <SectionTitle
+            id="home-status-title"
+            aside={
+              <Link
+                href={getDevicesHref(isPersonalContext)}
+                onClick={() => trackEvent("home_action_selected", { action: "view_all_devices" })}
+                className="text-sm font-medium text-primary hover:underline"
               >
-                Claim AirQo Device
-              </ReusableButton>
-              <ReusableButton
-                variant="outlined"
-                onClick={() => {
-                  trackEvent("home_action_selected", { action: "register_device", source: "header" });
-                  setIsImportModalOpen(true);
-                }}
-                Icon={Upload}
-              >
-                Register Non-AirQo Device
-              </ReusableButton>
-            </div>
-          </div>
+                View all devices
+              </Link>
+            }
+          >
+            Your devices right now
+          </SectionTitle>
+          <DashboardStatsCards />
+        </section>
+
+        <section aria-label="Device health and tips" className="grid gap-3 md:grid-cols-2">
+          <BeaconCard href={beaconHref} />
+          <HomeTip
+            tips={tips}
+            onSection={(section) => {
+              if (section === "visibility") handleGoToVisibility();
+            }}
+          />
+        </section>
+
+        {recentPages.length > 0 && (
+          <section aria-labelledby="home-recent-title" className="space-y-3" data-tour="home-recent">
+            <SectionTitle id="home-recent-title">Continue where you left off</SectionTitle>
+            <RecentPages pages={recentPages} />
+          </section>
         )}
 
-        <div className="pb-6">
-          <Accordion
-            type="multiple"
-            value={accordionItems}
-            onValueChange={setAccordionItems}
-            className="flex flex-col gap-6"
-          >
-            <AccordionItem
-              value="stats"
-              className="bg-white dark:bg-transparent border border-gray-200 dark:border-gray-600 rounded-lg px-6 overflow-visible"
-            >
-              <AccordionTrigger className="hover:no-underline py-4">
-                <h2 className="text-xl">Device Health</h2>
-              </AccordionTrigger>
-              <AccordionContent className="pt-2 pb-6 border-t border-gray-100 dark:border-gray-700 mt-2">
-                <DashboardStatsCards />
-              </AccordionContent>
-            </AccordionItem>
+        <section aria-labelledby="home-jump-title" className="space-y-3" data-tour="home-jump">
+          <SectionTitle id="home-jump-title">Jump right in</SectionTitle>
+          <FeatureGrid features={features} source="returning" onAction={handleFeatureAction} />
+        </section>
 
-            <AccordionItem
-              value="visibility"
-              ref={visibilityRef}
-              className={cn(
-                "bg-white dark:bg-transparent border border-gray-200 dark:border-gray-600 rounded-lg px-6 overflow-visible",
-                highlightVisibility
-                  ? "border-blue-400 dark:border-blue-500 ring-2 ring-blue-300 dark:ring-blue-600 ring-offset-2"
-                  : "border-gray-200 dark:border-gray-600"
-              )}
-            >
-              <AccordionTrigger className="hover:no-underline py-4">
-                <h2 className="text-xl">Device Visibility</h2>
-              </AccordionTrigger>
-              <AccordionContent className="pt-2 pb-6 border-t border-gray-100 dark:border-gray-700 mt-2">
-                <NetworkVisibilityCard
-                  showCoachMark={highlightVisibility}
-                  onVisibilityChanged={() => {
-                    const nextCompletedSteps = Array.from(
-                      new Set([...visuallyCompletedSteps, "set-visibility"])
-                    );
-                    const justCompletedSetup =
-                      !visuallyCompletedSteps.includes("set-visibility") &&
-                      nextCompletedSteps.length >= TOTAL_STEPS;
+        {adminSection}
 
-                    updateChecklist({
-                      action: 'mark_step_complete',
-                      step_id: 'set-visibility',
-                    });
+        <section
+          ref={visibilityRef}
+          aria-labelledby="home-visibility-title"
+          className={cn(
+            "scroll-mt-24 space-y-3 rounded-lg transition-shadow",
+            highlightVisibility && "ring-2 ring-blue-300 ring-offset-4 dark:ring-blue-600 dark:ring-offset-gray-900"
+          )}
+        >
+          <SectionTitle id="home-visibility-title">Who can see your devices&apos; data</SectionTitle>
+          <Card className="px-6 py-4">
+            <NetworkVisibilityCard
+              showCoachMark={highlightVisibility}
+              onVisibilityChanged={() => {
+                const nextCompletedSteps = Array.from(
+                  new Set([...visuallyCompletedSteps, "set-visibility"])
+                );
+                const justCompletedSetup =
+                  !visuallyCompletedSteps.includes("set-visibility") &&
+                  nextCompletedSteps.length >= TOTAL_STEPS;
 
-                    if (justCompletedSetup) {
-                      ReusableToast({
-                        message: "Workspace setup complete. You're ready to monitor and manage your devices.",
-                        type: "SUCCESS",
-                      });
-                      setTimeout(() => {
-                        if (isMounted.current) {
-                          updateChecklist({ action: 'dismiss_checklist' });
-                        }
-                      }, 2000);
+                updateChecklist({
+                  action: 'mark_step_complete',
+                  step_id: 'set-visibility',
+                });
+
+                if (justCompletedSetup) {
+                  ReusableToast({
+                    message: "Workspace setup complete. You're ready to monitor and manage your devices.",
+                    type: "SUCCESS",
+                  });
+                  setTimeout(() => {
+                    if (isMounted.current) {
+                      updateChecklist({ action: 'dismiss_checklist' });
                     }
-                  }}
-                />
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        </div>
+                  }, 2000);
+                }
+              }}
+            />
+          </Card>
+        </section>
+
+        {footer}
 
         {userId && (user?.email || user?.userName) && (
           <LoginFeedbackToast
@@ -547,12 +754,6 @@ const WelcomePage = () => {
           />
         )}
       </div>
-    );
-  };
-
-  return (
-    <>
-      {renderMainContent()}
       {renderSharedModals()}
     </>
   );

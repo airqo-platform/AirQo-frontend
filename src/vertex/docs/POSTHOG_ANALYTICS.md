@@ -77,7 +77,7 @@ Shared with Beacon (same names, same meaning):
 | `mobile_app_qr_viewed` | The mobile app QR code is shown from the apps menu | `source` | Interest in the mobile app |
 | `data_exported` | Table exported to CSV (`ReusableTable`) | `source: 'table'`, `format`, `scope`, `row_count`, `column_count` | Which lists people take data out of (by `route`) |
 | `list_searched` | Pause after typing in a table's search box | `has_query`, `query_length`, `server_side` | Whether people rely on search, per list (`route`) |
-| `home_action_selected` | Action on Home | `action` (`claim_device`, `register_device`, `add_device`, `assign_cohort`, `set_visibility`, `status_card`), `source` (`header`, `empty_state`, `checklist`, `add_device_choice`), `status` for status cards | Which Home entry points work |
+| `home_action_selected` | Action on Home | `action` (`claim_device`, `register_device`, `add_device`, `assign_cohort`, `set_visibility`, `status_card`, `feature_card`, `continue_recent`, `tip`, `view_all_devices`, `start_tour`), `source` (`empty_state`, `checklist`, `add_device_choice`; for feature cards `setup`, `returning` or `admin`), `status` for status cards, `feature` for feature cards, `page` and `position` for recent pages, `tip` for tips | Which Home entry points work |
 | `page_rating_submitted` | Page satisfaction 👍/👎 or follow-up | `rating` (5 or 1), `reason` (preset), `is_follow_up`, `has_detail`, `page_section` | How people feel about each page, and why |
 | `page_rating_dismissed` | Satisfaction banner closed | — | Prompt fatigue |
 | `login_rating_submitted` | Post-login rating | `rating`, `reason` (preset; typed text becomes `Other`), `login_duration_ms` | Sign-in experience |
@@ -87,6 +87,7 @@ Vertex only:
 
 | Event | When | Properties |
 | --- | --- | --- |
+| `home_tour_closed` | Home tour closed, finished or not | `completed`, `steps_seen`, `step_count` |
 | `device_claimed` | Claim succeeds (claim modal; a bulk request counts only if at least one claim succeeded) | `method` (`qr`, `manual`, `bulk`, `cohort`), `mode` (`guided`, `fast`), `device_count`, `successful_count`, `failed_count`, `input` (`file`, `typed`, `mixed`; bulk only, from the rows submitted), `context`, `has_default_cohort` |
 | `device_imported` | Non-AirQo device registered | `mode` (`single`, `bulk`), `device_count`, `imported_count`, `failed_count`, `file_type` (bulk), `flow` (bulk), `category`, `auth_required`, `has_cohort`, `area` (single) |
 | `import_template_downloaded` | Bulk import CSV template downloaded | `format` |
