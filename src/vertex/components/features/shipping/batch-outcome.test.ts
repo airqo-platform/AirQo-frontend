@@ -96,6 +96,20 @@ describe("batch outcome", () => {
     );
   });
 
+  it("keeps formula-like values as plain text", () => {
+    const csv = buildOutcomeCsv({
+      batchName: "Kenya 01",
+      prepared: ["+cmd", "-1"],
+      failed: [{ device_name: "=1+1", error: "@SUM(A1), then =A2" }],
+    });
+    expect(csv).toBe(
+      "Device,Result,Reason\n" +
+        "'=1+1,Failed,\"'@SUM(A1), then =A2\"\n" +
+        "'+cmd,Prepared,\n" +
+        "'-1,Prepared,\n"
+    );
+  });
+
   it("names the file after the batch", () => {
     expect(outcomeCsvFileName({ batchName: "Kenya Batch #01", prepared: [], failed: [] })).toBe(
       "shipping-batch-kenya-batch-01.csv"

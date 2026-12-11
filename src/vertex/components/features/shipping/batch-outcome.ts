@@ -62,8 +62,14 @@ export const outcomeFromError = (error: unknown): BatchOutcome | null => {
   return { batchName: null, prepared: [], failed };
 };
 
-const escapeCsvValue = (value: string): string =>
-  /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+// Excel, Sheets and LibreOffice can run a cell that starts with one of these
+// as a formula, so such values get a leading apostrophe and stay plain text.
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+const escapeCsvValue = (raw: string): string => {
+  const value = FORMULA_START.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+};
 
 export const buildOutcomeCsv = (outcome: BatchOutcome): string => {
   const rows = [
