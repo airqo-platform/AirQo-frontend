@@ -74,6 +74,8 @@ export interface DeviceBeaconData {
   profile_id?: string | null
   current_firmware?: string | null
   previous_firmware?: string | null
+  /** Version the device installs on its next check-in; older API builds omit it */
+  target_firmware?: string | null
   file_upload_state?: boolean
   firmware_download_state?: string | null
   /** ThingSpeak channel; ThingSpeak devices only */
