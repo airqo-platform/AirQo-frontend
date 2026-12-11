@@ -4,7 +4,7 @@
  * Pick devices of the organisation that neither run this firmware nor wait for it, and tell
  * them to install it. Uses the same bulk route as the page's action bar.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { AlertTriangle, RefreshCw, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table"
 import { useToast } from "@/hooks/use-toast"
 import { trackEvent } from "@/lib/analytics"
+import { refreshSelection } from "@/lib/selection"
 import {
   MAX_BULK_FIRMWARE_DEVICES,
   firmwareErrorMessage,
@@ -94,13 +95,18 @@ export default function AddDevicesDialog({ open, onOpenChange, group, firmwareId
     retry: 1,
   })
 
-  const devices = query.data?.devices ?? []
+  const devices = useMemo(() => query.data?.devices ?? [], [query.data?.devices])
   const total = query.data?.meta.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const pageIds = devices.map((d) => d.device_id)
   const selectedOnPage = pageIds.filter((id) => selected.has(id)).length
   const headerChecked: boolean | "indeterminate" =
     pageIds.length > 0 && selectedOnPage === pageIds.length ? true : selectedOnPage > 0 ? "indeterminate" : false
+  // Selected devices take the details a refreshed page shows, so the warning below sees a target
+  // another admin set since they were picked; selections on other pages are kept as they were.
+  useEffect(() => {
+    setSelected((prev) => refreshSelection(prev, devices, (d) => d.device_id))
+  }, [devices])
   const replacing = Array.from(selected.values()).filter((d) => d.target_firmware && d.target_firmware !== d.current_firmware)
   const overLimit = selected.size > MAX_BULK_FIRMWARE_DEVICES
 

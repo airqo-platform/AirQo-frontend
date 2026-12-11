@@ -106,7 +106,8 @@ export default function UpdateDeviceDialog({
   const currentFirmware = device?.current_firmware || null
   const targetFirmware = device?.target_firmware || null
   const deviceManagementName = APP_LINKS.deviceManagementName
-  const changeNetworkUrl = device ? APP_LINKS.deviceManagementDevice(device.device_id) : ""
+  // Vertex changes a device's network from its Devices list (Bulk Edit Devices), not from the device's own page.
+  const changeNetworkUrl = device ? APP_LINKS.deviceManagementOrgDevices : ""
   // The API refuses changes from anyone else; hide the controls rather than let them fail.
   const canChange = Boolean(activeGroup) && isActiveGroupAdmin
 
@@ -251,14 +252,14 @@ export default function UpdateDeviceDialog({
                   className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline"
                   onClick={() => trackEvent("device_network_change_opened", { destination: APP_LINKS.deviceManagementKey })}
                 >
-                  {inApp("Change", deviceManagementName)}
+                  {inApp("Open Devices", deviceManagementName)}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               Beacon copies the network from {deviceManagementName || "the device registry"} each time it syncs
-              devices, so it can only be changed there.
+              devices, so change it there: in Devices, select this device, then Bulk Edit Devices and Network.
             </p>
           </div>
         </div>

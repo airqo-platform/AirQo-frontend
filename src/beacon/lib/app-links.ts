@@ -35,7 +35,7 @@ export function getAppLinks(environment: string) {
     deviceManagementMyDevices: join(devices, "/devices/my-devices"),
     /** The active organisation's devices. */
     deviceManagementOrgDevices: join(devices, "/devices/overview"),
-    /** One device's page, by registry id; its network and other registry fields are edited there. */
+    /** One device's page, by registry id. Its network is changed from the Devices list (Bulk Edit Devices), not here. */
     deviceManagementDevice: (registryId: string) =>
       registryId ? join(devices, `/devices/overview/${encodeURIComponent(registryId)}`) : "",
     organisationAccess: access,

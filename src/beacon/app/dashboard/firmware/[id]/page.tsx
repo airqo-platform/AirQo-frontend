@@ -61,6 +61,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { trackEvent } from "@/lib/analytics"
 import { useGroup } from "@/lib/group-context"
+import { refreshSelection } from "@/lib/selection"
 import {
   MAX_BULK_FIRMWARE_DEVICES,
   firmwareErrorMessage,
@@ -161,6 +162,18 @@ export default function FirmwareDevicesPage() {
   const counts = data?.meta.counts
   const total = data?.meta.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  // A bulk action, or another admin, can leave fewer devices than the current page needs:
+  // step back to the last page that has any.
+  useEffect(() => {
+    if (data && page > totalPages) setPage(totalPages)
+  }, [data, page, totalPages])
+
+  // Selected devices take the details a refreshed page shows, so the actions below judge them
+  // by their current target firmware; selections on other pages are kept as they were.
+  useEffect(() => {
+    setSelected((prev) => refreshSelection(prev, devices, (d) => d.device_id))
+  }, [devices])
 
   // Other versions to move the selected devices to; this one is offered too, for devices waiting on another.
   const versionOptions = useMemo(() => sortFirmwareOptions(optionsQuery.data ?? []), [optionsQuery.data])

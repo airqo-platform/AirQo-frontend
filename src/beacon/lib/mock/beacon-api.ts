@@ -660,17 +660,19 @@ beaconApi.get("/firmware/:id/devices", ({ params, query }) => {
   const networks = networkFilter(query)
   const gridId = query.get("grid_id")
   const cohort = query.get("cohort_id") ? COHORTS.find((c) => c._id === query.get("cohort_id")) : null
+  // Like beacon-api: search (device name or id, site name or id, category, status) and the
+  // filters narrow the list and the counts alike.
+  const search = query.get("search")
   const organisation = devicesForGroup(query.get("group")).filter(
     (d) =>
       (networks.length === 0 || networks.includes(d.network)) &&
       (!gridId || Boolean(d.site?.grids.some((g) => g._id === gridId))) &&
-      (!query.get("cohort_id") || Boolean(cohort?.deviceIds.includes(d._id)))
+      (!query.get("cohort_id") || Boolean(cohort?.deviceIds.includes(d._id))) &&
+      matchesSearch(search, d.name, d._id, d.site?.name, d.site?._id, d.category, d.status)
   )
   const related = organisation.filter((d) => runsIt(d) || d.targetFirmware === version)
-  const search = query.get("search")
   const shown = (state === "available" ? organisation.filter((d) => !related.includes(d)) : related)
     .filter((d) => (state === "installed" ? runsIt(d) : state === "pending" ? waitsForIt(d) : true))
-    .filter((d) => matchesSearch(search, d.name, d._id, d.category, d.status))
     .sort((a, b) => a.name.localeCompare(b.name))
   const page = paginate(shown, query, 50)
   return ok({

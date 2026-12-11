@@ -182,6 +182,23 @@ test("a firmware's devices page lists who runs it and who waits for it, and chan
   }
 })
 
+test("searching a firmware's devices narrows the counts too, and matches site names", async () => {
+  const atSite = DEVICES.find((d) => d.firmware === "v2.4.0" && d.site)
+  const needle = atSite.site.name.toLowerCase()
+  const matches = (d) =>
+    [d.name, d._id, d.site?.name, d.site?._id, d.category, d.status].some((v) => v?.toLowerCase().includes(needle))
+  const related = DEVICES.filter((d) => matches(d) && (d.firmware === "v2.4.0" || d.targetFirmware === "v2.4.0"))
+
+  const found = await call("beacon", "api/v1/firmware/fw-240/devices", { search: atSite.site.name })
+  assert.equal(found.status, 200)
+  assert.ok(found.body.devices.some((d) => d.device_id === atSite._id))
+  assert.equal(found.body.meta.counts.all, related.length)
+  assert.ok(found.body.meta.counts.all < DEVICES.filter((d) => d.firmware === "v2.4.0").length, "the counts follow the search")
+
+  const none = await call("beacon", "api/v1/firmware/fw-240/devices", { search: "nothing-like-this" })
+  assert.deepEqual(none.body.meta.counts, { all: 0, installed: 0, pending: 0 })
+})
+
 test("devices that neither run nor wait for a firmware can be picked and given it", async () => {
   const notOnBeta = DEVICES.filter((d) => d.firmware !== "v2.5.0-beta")
   try {
