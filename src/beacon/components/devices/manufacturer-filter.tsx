@@ -22,6 +22,8 @@ interface ManufacturerFilterProps {
   onChange: (selected: string[]) => void
   loading?: boolean
   disabled?: boolean
+  /** Show each manufacturer's device count; off where the counts don't describe the list shown */
+  showCounts?: boolean
   className?: string
 }
 
@@ -43,6 +45,7 @@ export function ManufacturerFilter({
   onChange,
   loading = false,
   disabled = false,
+  showCounts = true,
   className,
 }: Readonly<ManufacturerFilterProps>) {
   const label = describeManufacturerSelection(selected)
@@ -88,7 +91,7 @@ export function ManufacturerFilter({
             title={option.enabled ? undefined : "Not in the server's enabled networks"}
           >
             <span className="flex-1 truncate">{option.label}</span>
-            <span className="ml-3 text-xs tabular-nums text-muted-foreground">{option.count}</span>
+            {showCounts && <span className="ml-3 text-xs tabular-nums text-muted-foreground">{option.count}</span>}
           </DropdownMenuCheckboxItem>
         ))}
         {loading && options.length === 0 && (
