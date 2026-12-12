@@ -1,7 +1,7 @@
 {
     "ci": {
         "collect": {
-            "startServerCommand": "npm start",
+            "startServerCommand": "cross-env NEXT_PUBLIC_POSTHOG_KEY= npm start",
             "url": [
                 "http://localhost:3000/login"
             ],
