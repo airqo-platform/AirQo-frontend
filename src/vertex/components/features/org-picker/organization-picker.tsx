@@ -129,6 +129,7 @@ const OrganizationPicker: React.FC = () => {
         onClick={() => setIsModalOpen(true)}
         title="My Organizations"
         aria-label="My Organizations"
+        data-tour="workspace-switcher"
       >
         <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary dark:bg-primary/20 dark:text-primary">
           {getDisplayTitle()?.charAt(0)?.toUpperCase() || "O"}
