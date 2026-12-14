@@ -135,6 +135,23 @@ describe("HomeTour", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("stays open when a press starts off the card and ends in it", async () => {
+    const onClose = vi.fn();
+    addTarget({ "data-tour": "home-status" });
+
+    render(<HomeTour onClose={onClose} />);
+    const overlay = screen.getByTestId("home-tour");
+    const heading = screen.getByRole("heading", { name: "Your devices at a glance" });
+    // The browser sends this click to the overlay too, as it holds both ends of the press
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: overlay },
+      { target: heading },
+      { keys: "[/MouseLeft]", target: heading },
+    ]);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("gives focus back to what opened it", async () => {
     addTarget({ "data-tour": "home-status" });
     const opener = document.createElement("button");
