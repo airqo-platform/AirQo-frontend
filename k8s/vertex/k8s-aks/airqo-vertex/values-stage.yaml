@@ -4,7 +4,7 @@ rollingUpdate:
   maxUnavailable: 1
 image:
   repository: airqoacr.azurecr.io/airqo-stage-vertex
-  tag: stage-960d9e96-1796190900
+  tag: stage-99299b8c-1797258334
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''

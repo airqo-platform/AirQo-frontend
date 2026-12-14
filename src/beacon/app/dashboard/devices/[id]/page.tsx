@@ -97,6 +97,7 @@ interface DeviceDetail {
     network_id: string | null
     current_firmware: string | null
     previous_firmware: string | null
+    target_firmware?: string | null
     file_upload_state: boolean
     firmware_download_state: string | null
     device_number?: number | null
@@ -401,10 +402,11 @@ export default function DeviceDetailPage() {
         open={updateDialogOpen}
         onOpenChange={setUpdateDialogOpen}
         device={device ? {
-          device_id: device.name,
+          device_id: device._id || device.name,
           device_name: device.long_name || device.name,
-          network_id: device.network_id || device.beacon_data?.network_id,
+          network_id: device.network_id || device.beacon_data?.network_id || device.network,
           current_firmware: device.beacon_data?.current_firmware,
+          target_firmware: device.beacon_data?.target_firmware,
           firmware_download_state: device.beacon_data?.firmware_download_state
         } : null}
         onUpdateSuccess={handleRefresh}

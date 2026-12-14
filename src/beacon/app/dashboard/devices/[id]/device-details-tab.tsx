@@ -70,7 +70,7 @@ export default function DeviceDetailsTab({
 
   // Check if firmware update is pending
   const currentFirmware = device.beacon_data?.current_firmware || null
-  const targetFirmware = device.target_firmware
+  const targetFirmware = device.beacon_data?.target_firmware ?? device.target_firmware ?? null
   const isFirmwarePending = targetFirmware && currentFirmware !== targetFirmware
 
   // Only ThingSpeak devices have a channel; everything else is known by serial number + manufacturer API URL

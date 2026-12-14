@@ -3,28 +3,10 @@
 import React from 'react';
 import Link from 'next/link';
 import { ChevronRight, ChevronLeft } from 'lucide-react';
-import {
-  AqHomeSmile,
-  AqCpuChip01,
-  AqMonitor,
-  AqMarkerPin01,
-  AqPackagePlus,
-  AqCollocation,
-  AqBezierCurve02,
-  AqFileQuestion02,
-  AqUsers01,
-  AqShield01,
-  AqLinkExternal01,
-} from '@airqo/icons-react';
 import { Button } from '@/components/ui/button';
-import { useUserContext } from '@/core/hooks/useUserContext';
-import { usePermission } from '@/core/hooks/usePermissions';
-import { PERMISSIONS } from '@/core/permissions/constants';
-import { usePathname } from 'next/navigation';
 import { ROUTE_LINKS } from '@/core/routes';
-import { ANALYTICS_BASE_URL } from '@/core/urls';
 import Card from '../shared/card/CardWrapper';
-import { NavItem } from './NavItem';
+import { useWorkspaceNavSections, WorkspaceNavList } from './workspace-nav';
 import { useDetectedPlatform } from '@/core/hooks/useDetectedPlatform';
 
 interface SecondarySidebarProps {
@@ -38,38 +20,13 @@ const styles = {
   scrollbar: 'scrollbar-thumb-gray-300 scrollbar-track-gray-100',
 };
 
-const SidebarSectionHeading = ({
-  children,
-  isCollapsed,
-}: {
-  children: React.ReactNode;
-  isCollapsed: boolean;
-}) =>
-  !isCollapsed ? (
-    <div className="mt-6 mb-2 px-2 text-xs font-semibold text-muted-foreground capitalize tracking-wider">
-      {children}
-    </div>
-  ) : null;
-
 const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
   isCollapsed,
   toggleSidebar,
   activeModule,
   onNavigate,
 }) => {
-  const { getContextPermissions, isExternalOrg, activeGroup } =
-    useUserContext();
-  const contextPermissions = getContextPermissions();
-  const canViewMembers = usePermission(PERMISSIONS.MEMBER.VIEW);
-  const canViewRoles = usePermission(PERMISSIONS.ROLE.VIEW);
-  const pathname = usePathname();
-
-  // Organization slug used by the analytics platform: lowercase, spaces/underscores as dashes
-  const orgSlug = activeGroup?.grp_title
-    ?.toLowerCase()
-    .trim()
-    .replace(/[\s_]+/g, '-');
-
+  const sections = useWorkspaceNavSections(activeModule);
   const { isElectron } = useDetectedPlatform();
 
   return (
@@ -101,219 +58,15 @@ const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
           overflowType="auto"
           contentClassName={`flex flex-col h-full overflow-x-hidden scrollbar-thin ${styles.scrollbar}`}
         >
-          {/* Device Management Module - Personal devices for all users */}
-          {activeModule === 'devices' && (
-            <>
-              {!isExternalOrg ? (
-                /* Personal Scope View (Default) */
-                <>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.HOME,
-                      icon: AqHomeSmile,
-                      label: 'Home',
-                      disabled: false,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                  <SidebarSectionHeading isCollapsed={isCollapsed}>
-                    Personal assets
-                  </SidebarSectionHeading>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.MY_DEVICES,
-                      icon: AqMonitor,
-                      label: 'My Devices',
-                      disabled: false,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.MY_SITES,
-                      icon: AqMarkerPin01,
-                      label: 'My Sites',
-                      disabled: false,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                  <SidebarSectionHeading isCollapsed={isCollapsed}>
-                    Data Access & Visibility
-                  </SidebarSectionHeading>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.DEVICE_COHORTS,
-                      icon: AqCollocation,
-                      label: 'Cohorts',
-                      disabled: !contextPermissions.canViewDevices,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                </>
-              ) : (
-                /* Organization Scope View (External & Internal) */
-                <>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.HOME,
-                      icon: AqHomeSmile,
-                      label: 'Overview',
-                      disabled: false,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                  <SidebarSectionHeading isCollapsed={isCollapsed}>
-                    Organization Assets
-                  </SidebarSectionHeading>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.ORG_ASSETS,
-                      icon: AqMonitor,
-                      label: 'Devices',
-                      disabled: !contextPermissions.canViewDevices,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.ORG_SITES,
-                      icon: AqMarkerPin01,
-                      label: 'Sites',
-                      disabled: !contextPermissions.canViewSites,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-
-                  <SidebarSectionHeading isCollapsed={isCollapsed}>
-                    Data Access & Visibility
-                  </SidebarSectionHeading>
-                  <NavItem
-                    item={{
-                      href: ROUTE_LINKS.DEVICE_COHORTS,
-                      icon: AqCollocation,
-                      label: 'Cohorts',
-                      disabled: !contextPermissions.canViewDevices,
-                    }}
-                    isCollapsed={isCollapsed}
-                    onClick={onNavigate}
-                  />
-
-                  {orgSlug && (canViewMembers || canViewRoles) && (
-                    <>
-                      <SidebarSectionHeading isCollapsed={isCollapsed}>
-                        Organization
-                      </SidebarSectionHeading>
-                      {canViewMembers && (
-                        <NavItem
-                          item={{
-                            href: `${ANALYTICS_BASE_URL}/org/${orgSlug}/members`,
-                            icon: AqUsers01,
-                            label: 'Members',
-                            endIcon: AqLinkExternal01,
-                            external: true,
-                          }}
-                          isCollapsed={isCollapsed}
-                          onClick={onNavigate}
-                        />
-                      )}
-                      {canViewRoles && (
-                        <NavItem
-                          item={{
-                            href: `${ANALYTICS_BASE_URL}/org/${orgSlug}/roles`,
-                            icon: AqShield01,
-                            label: 'Roles & Permissions',
-                            endIcon: AqLinkExternal01,
-                            external: true,
-                          }}
-                          isCollapsed={isCollapsed}
-                          onClick={onNavigate}
-                        />
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </>
-          )}
-
-          {/* Platform Admin Module - Consolidated Administrative Panel */}
-          {activeModule === 'admin' && (
-            <>
-              <SidebarSectionHeading isCollapsed={isCollapsed}>
-                Administrative Panel
-              </SidebarSectionHeading>
-
-              {/* Network Management Dropdown */}
-              {/* Network Management - Flat Item */}
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.ADMIN_NETWORKS,
-                  icon: AqCpuChip01,
-                  label: 'Sensor Manufacturers',
-                  disabled: !contextPermissions.canViewNetworks,
-                  activeOverride: pathname === ROUTE_LINKS.ADMIN_NETWORKS,
-                }}
-                isCollapsed={isCollapsed}
-              />
-
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.ADMIN_NETWORK_REQUESTS,
-                  icon: AqFileQuestion02,
-                  label: 'Manufacturer Requests',
-                  disabled: !contextPermissions.canViewNetworks,
-                  activeOverride: pathname === ROUTE_LINKS.ADMIN_NETWORK_REQUESTS,
-                }}
-                isCollapsed={isCollapsed}
-              />
-
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.COHORTS,
-                  icon: AqCollocation,
-                  label: 'Cohorts',
-                  disabled: !contextPermissions.canViewDevices,
-                }}
-                isCollapsed={isCollapsed}
-              />
-
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.SITES,
-                  icon: AqMarkerPin01,
-                  label: 'Sites',
-                  disabled: !contextPermissions.canViewSites,
-                }}
-                isCollapsed={isCollapsed}
-              />
-
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.GRIDS,
-                  icon: AqBezierCurve02,
-                  label: 'Grids',
-                  disabled: !contextPermissions.canViewSites,
-                }}
-                isCollapsed={isCollapsed}
-              />
-
-              <NavItem
-                item={{
-                  href: ROUTE_LINKS.ADMIN_SHIPPING,
-                  icon: AqPackagePlus,
-                  label: 'Shipping',
-                }}
-                isCollapsed={isCollapsed}
-              />
-            </>
-          )}
+          <WorkspaceNavList
+            sections={sections}
+            isCollapsed={isCollapsed}
+            onItemClick={
+              activeModule === 'devices' && onNavigate
+                ? () => onNavigate()
+                : undefined
+            }
+          />
 
           {!isCollapsed && activeModule !== 'admin' && !isElectron && (
             <div className="mt-auto px-1 pb-2 pt-4">

@@ -185,6 +185,8 @@ export interface DemoDevice {
   groups: string[]
   cohortIds: string[]
   firmware: string
+  /** Version the device should install next, set from the Update dialog */
+  targetFirmware?: string | null
   createdAt: string
   deploymentDate: string | null
   nextMaintenance: string

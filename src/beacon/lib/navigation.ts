@@ -149,8 +149,10 @@ export function getNavigationAccess({
       features.reports &&
       (canUseGroupTools || (hasGroup && hasAnyPermission(["DATA_EXPORT", "ANALYTICS_EXPORT", "DATA_VIEW"]))),
     canAccessNetworkHealth: hasGroup && !isPersonalContext,
+    // Any member runs their organisation's collocations; in the system organisation the
+    // group-tools rule above already asks for maintainer rights.
     canAccessCollocations: features.collocationSessions && canUseGroupTools,
-    canManageCollocations: features.collocationSessions && canUseGroupTools && canMaintainDevices,
+    canManageCollocations: features.collocationSessions && canUseGroupTools,
   }
 }
 

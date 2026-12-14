@@ -213,6 +213,7 @@ const BatchDetailsPage = () => {
                     data={tableData}
                     columns={columns}
                     searchableColumns={['name', 'long_name']}
+                    searchMode="contains"
                     loading={isLoading}
                     multiSelect
                     actions={actions}

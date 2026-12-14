@@ -7,37 +7,38 @@ on:
     types:
       - closed
 
+permissions:
+  contents: read
+
 env:
   RG: airqo-main-rg
 
 jobs:
-
   branch-name:
     name: Format branch name string
     runs-on: ubuntu-24.04
     outputs:
       sanitized: ${{ steps.sanitize.outputs.sanitized }}
     steps:
-      - id: string
-        uses: ASzc/change-string-case-action@v5
-        with:
-          string: ${{ github.head_ref || github.ref_name }}
-
       - name: sanitize branch name
         id: sanitize
         env:
-          RAW: ${{ steps.string.outputs.lowercase }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_NUM: ${{ github.event.pull_request.number }}
         run: |
-          SANITIZED=$(echo "$RAW" | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
+          RAW="${HEAD_REF:-$REF_NAME}"
+          LOWER="${RAW,,}"
+          SANITIZED=$(echo "$LOWER" | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
           if [ -z "$SANITIZED" ]; then
-            SANITIZED="pr${{ github.event.pull_request.number }}"
+            SANITIZED="pr${PR_NUM}"
           fi
           if [[ ! "$SANITIZED" =~ ^[a-z] ]]; then
             SANITIZED="a${SANITIZED}"
           fi
           SANITIZED="${SANITIZED:0:12}"
           SANITIZED="${SANITIZED%-}"
-          echo "sanitized=$SANITIZED" >> $GITHUB_OUTPUT
+          echo "sanitized=$SANITIZED" >> "$GITHUB_OUTPUT"
 
   remove-previews:
     name: remove all previews for branch
@@ -50,14 +51,14 @@ jobs:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Delete all preview Container Apps for this branch
+        env:
+          BRANCH: ${{ needs.branch-name.outputs.sanitized }}
         run: |
-          BRANCH="${{ needs.branch-name.outputs.sanitized }}"
-
           for SERVICE in website beacon calibrate-app nexus vertex docs; do
             APP="${BRANCH}-${SERVICE}-preview"
             echo "Attempting to delete $APP..."
             az containerapp delete \
               --name "$APP" \
-              --resource-group ${{ env.RG }} \
+              --resource-group "$RG" \
               --yes 2>/dev/null || echo "$APP not found, skipping"
           done

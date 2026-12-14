@@ -235,7 +235,7 @@ class ApiService {
       channel_id: channelId,
       network_id: beaconData?.network_id || device.network || '',
       current_firmware: beaconData?.current_firmware || '',
-      target_firmware: '',
+      target_firmware: beaconData?.target_firmware || '',
       firmware_download_state: beaconData?.firmware_download_state || '',
 
       // Manufacturer identity and how beacon reads the device

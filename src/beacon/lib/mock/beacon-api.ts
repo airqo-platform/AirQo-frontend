@@ -183,6 +183,7 @@ export function deviceRecord(device: DemoDevice) {
       profile_id: null,
       current_firmware: device.firmware,
       previous_firmware: device.firmware === "v2.4.0" ? "v2.3.1" : "v2.2.0",
+      target_firmware: device.targetFirmware ?? null,
       file_upload_state: false,
       firmware_download_state: null,
       device_number: device.device_number,
@@ -512,11 +513,70 @@ beaconApi.get("/devices/:id", ({ params }) => {
   return device ? ok({ data: deviceRecord(device) }) : notFound("Device")
 })
 
-beaconApi.patch("/devices/:id/details", ({ params, body }) => {
+// Same contract as beacon-api: only the target can be set; network comes from the platform.
+/** Like the API: an unknown firmware version is refused; blank or null clears the target. */
+function targetVersionOf(body: Record<string, unknown>): { version: string | null } | { error: ReturnType<typeof notFound> } {
+  const version = typeof body.target_firmware === "string" ? body.target_firmware.trim() || null : null
+  if (version && !FIRMWARE.some((fw) => fw.firmware_version === version)) {
+    return { error: { status: 400, body: { success: false, detail: `Firmware version ${version} has not been uploaded to Beacon` } } }
+  }
+  return { version }
+}
+
+const firmwareStateOf = (device: DemoDevice) => ({
+  device_id: device._id,
+  device_name: device.name,
+  current_firmware: device.firmware,
+  target_firmware: device.targetFirmware ?? null,
+  firmware_download_state: null,
+})
+
+// Registered before /devices/:id/firmware so "firmware" isn't read as a device id.
+beaconApi.patch("/devices/firmware", ({ query, body }) => {
+  const keys = body ? Object.keys(body).sort().join(",") : ""
+  const ids = Array.isArray(body?.device_ids) ? [...new Set((body.device_ids as unknown[]).map(String).filter(Boolean))] : []
+  if (keys !== "device_ids,target_firmware" || ids.length === 0 || ids.length > 500) {
+    return { status: 422, body: { success: false, detail: "Send device_ids (1 to 500) and target_firmware." } }
+  }
+  const devices = ids.map((id) => findDevice(id))
+  const missing = ids.filter((_, i) => !devices[i])
+  if (missing.length) {
+    return { status: 404, body: { success: false, detail: { message: "Some of these devices weren't found.", not_found: missing } } }
+  }
+  const visible = new Set(devicesForGroup(query.get("group")).map((d) => d._id))
+  const notOwned = (devices as DemoDevice[]).filter((d) => !visible.has(d._id)).map((d) => d._id)
+  if (notOwned.length) {
+    return {
+      status: 422,
+      body: { success: false, detail: { message: "Some of these devices don't belong to this organisation.", not_in_organisation: notOwned } },
+    }
+  }
+  const target = targetVersionOf(body)
+  if ("error" in target) return target.error
+  for (const device of devices as DemoDevice[]) device.targetFirmware = target.version
+  const noun = devices.length === 1 ? "device" : "devices"
+  return ok({
+    message: target.version
+      ? `Target firmware set to ${target.version} for ${devices.length} ${noun}`
+      : `Pending firmware update cancelled for ${devices.length} ${noun}`,
+    updated: devices.length,
+    data: (devices as DemoDevice[]).map(firmwareStateOf),
+  })
+})
+
+beaconApi.patch("/devices/:id/firmware", ({ params, body }) => {
   const device = findDevice(params.id)
   if (!device) return notFound("Device")
-  if (body && typeof body.target_firmware === "string") device.firmware = body.target_firmware
-  return ok({ message: "Device updated", data: deviceRecord(device) })
+  if (!body || !("target_firmware" in body) || Object.keys(body).length !== 1) {
+    return { status: 422, body: { success: false, detail: "Send only target_firmware." } }
+  }
+  const target = targetVersionOf(body)
+  if ("error" in target) return target.error
+  device.targetFirmware = target.version
+  return ok({
+    message: target.version ? `Target firmware set to ${target.version} for 1 device` : "Pending firmware update cancelled for 1 device",
+    data: firmwareStateOf(device),
+  })
 })
 
 beaconApi.get("/devices/:name/metadata/lowcost", ({ params, query }) => {
@@ -578,13 +638,69 @@ beaconApi.post("/data/config", ({ body }) => {
   return ok({ message: `Configuration queued for ${ids.length} device(s)` })
 })
 
-beaconApi.get("/firmware", () => ({
-  body: [
-    { id: "fw-240", firmware_version: "v2.4.0", firmware_type: "stable", created_at: daysAgo(30) },
-    { id: "fw-231", firmware_version: "v2.3.1", firmware_type: "stable", created_at: daysAgo(120) },
-    { id: "fw-250b", firmware_version: "v2.5.0-beta", firmware_type: "beta", created_at: daysAgo(5) },
-  ],
-}))
+const FIRMWARE = [
+  { id: "fw-240", firmware_version: "v2.4.0", firmware_type: "stable", created_at: daysAgo(30) },
+  { id: "fw-231", firmware_version: "v2.3.1", firmware_type: "stable", created_at: daysAgo(120) },
+  { id: "fw-250b", firmware_version: "v2.5.0-beta", firmware_type: "beta", created_at: daysAgo(5) },
+]
+
+beaconApi.get("/firmware", () => ({ body: FIRMWARE }))
+
+/** Same shape as the API's GET /firmware/{id}/devices; demo devices run v2.4.0 or v2.3.1. */
+beaconApi.get("/firmware/:id/devices", ({ params, query }) => {
+  const firmware = FIRMWARE.find((fw) => fw.id === params.id)
+  if (!firmware) return notFound("Firmware")
+  const version = firmware.firmware_version
+  const state = query.get("state") ?? "all"
+  if (!["all", "installed", "pending", "available"].includes(state)) {
+    return { status: 422, body: { success: false, detail: "state must be all, installed, pending or available" } }
+  }
+  const runsIt = (d: DemoDevice) => d.firmware === version
+  const waitsForIt = (d: DemoDevice) => d.targetFirmware === version && d.firmware !== version
+  const networks = networkFilter(query)
+  const gridId = query.get("grid_id")
+  const cohort = query.get("cohort_id") ? COHORTS.find((c) => c._id === query.get("cohort_id")) : null
+  // Like beacon-api: search (device name or id, site name or id, category, status) and the
+  // filters narrow the list and the counts alike.
+  const search = query.get("search")
+  const organisation = devicesForGroup(query.get("group")).filter(
+    (d) =>
+      (networks.length === 0 || networks.includes(d.network)) &&
+      (!gridId || Boolean(d.site?.grids.some((g) => g._id === gridId))) &&
+      (!query.get("cohort_id") || Boolean(cohort?.deviceIds.includes(d._id))) &&
+      matchesSearch(search, d.name, d._id, d.site?.name, d.site?._id, d.category, d.status)
+  )
+  const related = organisation.filter((d) => runsIt(d) || d.targetFirmware === version)
+  const shown = (state === "available" ? organisation.filter((d) => !related.includes(d)) : related)
+    .filter((d) => (state === "installed" ? runsIt(d) : state === "pending" ? waitsForIt(d) : true))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const page = paginate(shown, query, 50)
+  return ok({
+    message: "Firmware devices fetched successfully",
+    firmware: { id: firmware.id, firmware_version: version, firmware_type: firmware.firmware_type, description: null, created_at: firmware.created_at },
+    meta: {
+      total: page.total,
+      skip: page.skip,
+      limit: page.limit,
+      counts: { all: related.length, installed: related.filter(runsIt).length, pending: related.filter(waitsForIt).length },
+    },
+    devices: page.items.map((device) => {
+      const seen = lastActive(device)
+      return {
+        ...firmwareStateOf(device),
+        network_id: device.network,
+        category: device.category,
+        site_id: null,
+        status: device.status,
+        firmware_state: runsIt(device)
+          ? device.targetFirmware && device.targetFirmware !== version ? "moving" : "installed"
+          : device.targetFirmware === version ? "pending" : "other",
+        last_seen_at: seen,
+        is_online: device.isOnline,
+      }
+    }),
+  })
+})
 
 // ─── Cohorts ────────────────────────────────────────────────────────────────
 

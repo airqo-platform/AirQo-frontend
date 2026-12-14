@@ -64,7 +64,7 @@ This is the endpoint your own "Add monitor" form would submit to — but if that
 | `calibrationLastDate`, `calibrationMethod`, `uptime30d` | string | No | |
 | `organisation`, `coLocation`, `coLocationNote` | string | No | |
 | `resolution`, `transmission` | string | No | |
-| `publicData` | `Yes` \| `No` | No | Defaults to `No` |
+| `publicData` | `Yes` \| `No` | No | Defaults to `No`. An entry saved without it reads back as `"No"`, even with [`unsetAsNull=true`](./monitor-details.md#unrecorded-values). Send it whenever you know it: an omitted value can't later be told apart from a recorded `"No"`. |
 | `viewDataUrl` | string | No | Link to the monitor's own data portal, if public |
 | `countryId` | string | No | Only send this if you already have the country's slug from the [summary endpoint](./monitors-and-countries.md) — otherwise omit it and let the API derive one from `country` |
 

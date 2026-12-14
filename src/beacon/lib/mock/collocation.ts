@@ -121,7 +121,10 @@ function ctxOf(request: MockRequest) {
   const group = findGroup(request.query.get("group"))
   if (!group) return { error: { status: 403, body: { success: false, detail: "You are not a member of this organisation." } } }
   const perms = (group.role?.role_permissions || []).map((p: { permission: string }) => p.permission)
-  return { group, canManage: perms.some((p: string) => MANAGE.has(p)), isSystem: group === SYSTEM }
+  // Any member runs their own organisation's collocations; the fleet-wide system organisation
+  // still needs an admin or a device maintainer, as the real API does.
+  const isSystem = group === SYSTEM
+  return { group, canManage: !isSystem || perms.some((p: string) => MANAGE.has(p)), isSystem }
 }
 
 const forbidden = { status: 403, body: { success: false, detail: "Only organisation admins and device maintainers can do this." } }

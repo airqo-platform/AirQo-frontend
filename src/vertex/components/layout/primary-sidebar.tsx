@@ -23,6 +23,7 @@ import { ROUTE_LINKS } from '@/core/routes';
 import { PERMISSIONS } from '@/core/permissions/constants';
 import PermissionTooltip from '@/components/ui/permission-tooltip';
 import { vertexConfig } from '@/vertex.config';
+import { useWorkspaceNavSections, WorkspaceNavList } from './workspace-nav';
 
 interface PrimarySidebarProps {
   isOpen: boolean;
@@ -96,6 +97,13 @@ const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
   const { visitedPages } = useRecentlyVisited();
   const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
   const recentTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  // Below lg the secondary sidebar is hidden, so this menu also lists its pages (Home is already above).
+  const workspaceSections = useWorkspaceNavSections(activeModule)
+    .map(section => ({
+      ...section,
+      items: section.items.filter(item => item.href !== ROUTE_LINKS.HOME),
+    }))
+    .filter(section => section.items.length > 0);
 
   const canViewAdminPanel = React.useMemo(() => {
     if (!isPersonalContext) return false;
@@ -126,7 +134,7 @@ const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
         initial={{ x: '-100%' }}
         animate={{ x: isOpen ? '0%' : '-100%' }}
         transition={{ duration: 0.3, ease: 'easeInOut' }}
-        className="fixed top-[var(--vertex-ui-top-offset)] left-0 w-72 h-[calc(100vh-var(--vertex-ui-top-offset))] bg-card shadow-lg z-[1000] flex flex-col p-4"
+        className="fixed top-[var(--vertex-ui-top-offset)] left-0 w-72 h-[calc(100vh-var(--vertex-ui-top-offset))] bg-card shadow-lg z-[1000] flex flex-col p-4 overflow-y-auto"
       >
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2">
@@ -395,6 +403,18 @@ const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+
+          {workspaceSections.length > 0 && (
+            <div data-vertex-mobile-workspace-nav className="lg:hidden flex flex-col border-t border-border">
+              <WorkspaceNavList
+                sections={workspaceSections}
+                onItemClick={item => {
+                  if (!item.external && item.href !== pathname) onNavigate?.();
+                  onClose();
+                }}
+              />
+            </div>
           )}
         </nav>
       </motion.aside>

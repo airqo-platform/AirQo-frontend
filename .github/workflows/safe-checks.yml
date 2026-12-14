@@ -8,8 +8,11 @@ on:
     branches:
       - staging
 
-jobs:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
+jobs:
   detect-changes:
     runs-on: ubuntu-24.04
     outputs:
@@ -23,39 +26,30 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
+
       - name: detect changed services
         id: check
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch origin ${{ github.base_ref }}
-          git diff --name-only \
-            origin/${{ github.base_ref }}...${{ github.event.pull_request.head.sha }} > files.txt
+          git fetch origin "$BASE_REF"
+          git diff --name-only "origin/${BASE_REF}...HEAD" > files.txt
           cat files.txt
 
-          echo "website=false"   >> $GITHUB_OUTPUT
-          echo "platform=false"  >> $GITHUB_OUTPUT
-          echo "beacon=false"    >> $GITHUB_OUTPUT
-          echo "calibrate=false" >> $GITHUB_OUTPUT
-          echo "docs=false"      >> $GITHUB_OUTPUT
+          echo "website=false"   >> "$GITHUB_OUTPUT"
+          echo "platform=false"  >> "$GITHUB_OUTPUT"
+          echo "beacon=false"    >> "$GITHUB_OUTPUT"
+          echo "calibrate=false" >> "$GITHUB_OUTPUT"
+          echo "docs=false"      >> "$GITHUB_OUTPUT"
 
-          while IFS= read -r file
-          do
-            if [[ $file == src/website/* ]]; then
-              echo "website=true" >> $GITHUB_OUTPUT
-            fi
-            if [[ $file == src/platform/* ]]; then
-              echo "platform=true" >> $GITHUB_OUTPUT
-            fi
-            if [[ $file == src/beacon/* ]]; then
-              echo "beacon=true" >> $GITHUB_OUTPUT
-            fi
-            if [[ $file == src/calibrate/* ]]; then
-              echo "calibrate=true" >> $GITHUB_OUTPUT
-            fi
-            if [[ $file == src/docs-website/* ]]; then
-              echo "docs=true" >> $GITHUB_OUTPUT
-            fi
+          while IFS= read -r file; do
+            case "$file" in
+              src/website/*)      echo "website=true" >> "$GITHUB_OUTPUT" ;;
+              src/platform/*)     echo "platform=true" >> "$GITHUB_OUTPUT" ;;
+              src/beacon/*)       echo "beacon=true" >> "$GITHUB_OUTPUT" ;;
+              src/calibrate/*)    echo "calibrate=true" >> "$GITHUB_OUTPUT" ;;
+              src/docs-website/*) echo "docs=true" >> "$GITHUB_OUTPUT" ;;
+            esac
           done < files.txt
 
   check-website:
@@ -66,10 +60,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: '20'
-          cache: 'npm'
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'npm' || '' }}
           cache-dependency-path: src/website/package-lock.json
       - name: Install dependencies
         run: cd src/website && npm ci
@@ -84,10 +78,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: '20'
-          cache: 'yarn'
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'yarn' || '' }}
           cache-dependency-path: src/platform/yarn.lock
       - name: Install dependencies
         run: cd src/platform && yarn install --frozen-lockfile
@@ -102,10 +96,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: '20'
-          cache: 'npm'
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'npm' || '' }}
           cache-dependency-path: src/beacon/package-lock.json
       - name: Install dependencies
         run: cd src/beacon && npm ci
@@ -122,10 +116,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'npm' || '' }}
           cache-dependency-path: src/calibrate/package-lock.json
       - name: Install dependencies
         run: cd src/calibrate && npm ci
@@ -142,10 +136,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'npm' || '' }}
           cache-dependency-path: src/docs-website/package-lock.json
       - name: Install dependencies
         run: cd src/docs-website && npm ci

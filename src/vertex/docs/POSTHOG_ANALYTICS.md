@@ -13,6 +13,8 @@ Vertex reads both when the server runs, not when the image is built (`lib/public
 
 **Staging and PR previews send nothing.** They carry the same key as production (PR previews read `sta-env-vertex` too), so `lib/analytics.ts` keeps PostHog off on any host containing `stage`, `staging` or `preview`, whatever the environment holds. To check analytics there, set `SEND_FROM_TEST_SERVERS` in that file to `true` on a branch, and back to `false` before it merges.
 
+**Lighthouse CI sends nothing either.** The Performance Guardrails check builds with `sta-env-vertex` and runs on `localhost`, which the host check above lets through, so `lighthouserc.json` starts the server with `NEXT_PUBLIC_POSTHOG_KEY` blank. Otherwise every CI run would record pageviews and replays in the live project, and its audits would change whenever a PostHog project setting does: turning on session replay makes PostHog load `posthog-recorder.js` beside `surveys.js`, which share a module, and failed `duplicated-javascript-insight`.
+
 Code lives in:
 
 - `lib/track.ts` — what the rest of Vertex imports: `trackEvent`, the sign-in helpers and `resetAnalytics`. It only forwards calls.
@@ -77,7 +79,7 @@ Shared with Beacon (same names, same meaning):
 | `mobile_app_qr_viewed` | The mobile app QR code is shown from the apps menu | `source` | Interest in the mobile app |
 | `data_exported` | Table exported to CSV (`ReusableTable`) | `source: 'table'`, `format`, `scope`, `row_count`, `column_count` | Which lists people take data out of (by `route`) |
 | `list_searched` | Pause after typing in a table's search box | `has_query`, `query_length`, `server_side` | Whether people rely on search, per list (`route`) |
-| `home_action_selected` | Action on Home | `action` (`claim_device`, `register_device`, `add_device`, `assign_cohort`, `set_visibility`, `status_card`), `source` (`header`, `empty_state`, `checklist`, `add_device_choice`), `status` for status cards | Which Home entry points work |
+| `home_action_selected` | Action on Home | `action` (`claim_device`, `register_device`, `add_device`, `assign_cohort`, `set_visibility`, `status_card`, `feature_card`, `continue_recent`, `tip`, `view_all_devices`, `start_tour`), `source` (`empty_state`, `checklist`, `add_device_choice`; for feature cards `setup`, `returning` or `admin`), `status` for status cards, `feature` for feature cards, `page` and `position` for recent pages, `tip` for tips | Which Home entry points work |
 | `page_rating_submitted` | Page satisfaction 👍/👎 or follow-up | `rating` (5 or 1), `reason` (preset), `is_follow_up`, `has_detail`, `page_section` | How people feel about each page, and why |
 | `page_rating_dismissed` | Satisfaction banner closed | — | Prompt fatigue |
 | `login_rating_submitted` | Post-login rating | `rating`, `reason` (preset; typed text becomes `Other`), `login_duration_ms` | Sign-in experience |
@@ -87,6 +89,7 @@ Vertex only:
 
 | Event | When | Properties |
 | --- | --- | --- |
+| `home_tour_closed` | Home tour closed, finished or not | `completed`, `steps_seen`, `step_count` |
 | `device_claimed` | Claim succeeds (claim modal; a bulk request counts only if at least one claim succeeded) | `method` (`qr`, `manual`, `bulk`, `cohort`), `mode` (`guided`, `fast`), `device_count`, `successful_count`, `failed_count`, `input` (`file`, `typed`, `mixed`; bulk only, from the rows submitted), `context`, `has_default_cohort` |
 | `device_imported` | Non-AirQo device registered | `mode` (`single`, `bulk`), `device_count`, `imported_count`, `failed_count`, `file_type` (bulk), `flow` (bulk), `category`, `auth_required`, `has_cohort`, `area` (single) |
 | `import_template_downloaded` | Bulk import CSV template downloaded | `format` |
