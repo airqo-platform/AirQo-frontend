@@ -106,7 +106,18 @@ export default function HomeTour({ onClose }: { onClose: () => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const furthestRef = useRef(0);
+  // Where the press behind a click began and where it was let go. The click's own target can't tell:
+  // a press that starts on the card and ends off it (or the reverse) clicks the overlay, which holds both.
+  const pressStartedOffCardRef = useRef(false);
+  const pressEndedOffCardRef = useRef(false);
   const step = steps[index];
+
+  const isOffCard = (target: EventTarget | null) =>
+    !(target instanceof Node && cardRef.current?.contains(target));
+
+  // What's under the pointer where it was let go. A touch sends its events to where it started.
+  const releasedOn = (event: React.PointerEvent) =>
+    document.elementFromPoint?.(event.clientX, event.clientY) ?? event.target;
 
   const close = React.useCallback(
     (completed: boolean) => {
@@ -233,9 +244,24 @@ export default function HomeTour({ onClose }: { onClose: () => void }) {
     step.fallbackDescription && !findVisible(step.target) ? step.fallbackDescription : step.description;
 
   return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: TOUR_Z_INDEX }} data-testid="home-tour">
-      {/* Swallows clicks so the page underneath can't be used mid-tour */}
-      <div className="absolute inset-0" aria-hidden="true" />
+    // A click anywhere off the card closes the tour, like the close button. The page underneath
+    // doesn't get the click.
+    <div
+      className="fixed inset-0"
+      style={{ zIndex: TOUR_Z_INDEX }}
+      data-testid="home-tour"
+      onPointerDown={(event) => {
+        pressStartedOffCardRef.current = isOffCard(event.target);
+      }}
+      onPointerUp={(event) => {
+        pressEndedOffCardRef.current = isOffCard(releasedOn(event));
+      }}
+      onClick={(event) => {
+        if (pressStartedOffCardRef.current && pressEndedOffCardRef.current && isOffCard(event.target)) {
+          close(false);
+        }
+      }}
+    >
       {targetRect ? (
         <div
           aria-hidden="true"
