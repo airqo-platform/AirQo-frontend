@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   NO_PERMISSION,
+  canOpenAdminPage,
   getAdminFeatures,
   getFeatureGridClass,
   getHomeFeatures,
   getHomeTips,
+  getNexusOrgSlug,
+  isLockedOnHome,
   type AdminAccess,
   type HomeAccess,
 } from "./home-features";
@@ -13,6 +16,7 @@ const personal: HomeAccess = {
   isPersonalContext: true,
   organisationName: "",
   canViewDevices: true,
+  canViewCohorts: true,
   canViewSites: true,
   canViewMembers: false,
   canViewRoles: false,
@@ -24,6 +28,7 @@ const organisation: HomeAccess = {
   isPersonalContext: false,
   organisationName: "KCCA",
   canViewDevices: true,
+  canViewCohorts: true,
   canViewSites: true,
   canViewMembers: true,
   canViewRoles: true,
@@ -33,7 +38,7 @@ const organisation: HomeAccess = {
 
 const admin: AdminAccess = {
   canViewNetworks: true,
-  canViewDevices: true,
+  canViewCohorts: true,
   canViewSites: true,
   canViewShipping: true,
   networkRequests: true,
@@ -70,7 +75,12 @@ describe("getHomeFeatures", () => {
   });
 
   it("keeps cards the role can't use, locked, instead of hiding them", () => {
-    const features = getHomeFeatures({ ...organisation, canViewDevices: false, canViewSites: false });
+    const features = getHomeFeatures({
+      ...organisation,
+      canViewDevices: false,
+      canViewCohorts: false,
+      canViewSites: false,
+    });
     const lockedIds = features.filter((feature) => feature.lockedReason).map((feature) => feature.id);
 
     expect(lockedIds).toEqual(["devices", "sites", "cohorts"]);
@@ -80,6 +90,12 @@ describe("getHomeFeatures", () => {
   it("never locks My Devices, which has no permission check of its own", () => {
     const [myDevices] = getHomeFeatures({ ...personal, canViewDevices: false });
     expect(myDevices.lockedReason).toBeUndefined();
+  });
+
+  it("locks Cohorts in the personal workspace too, since the cohort pages check the permission", () => {
+    const features = getHomeFeatures({ ...personal, canViewDevices: true, canViewCohorts: false });
+    expect(features.find((feature) => feature.id === "cohorts")?.lockedReason).toBe(NO_PERMISSION);
+    expect(features.find((feature) => feature.id === "devices")?.lockedReason).toBeUndefined();
   });
 
   it("leaves out members and roles without the permission or an organisation link", () => {
@@ -108,6 +124,11 @@ describe("getAdminFeatures", () => {
     expect(features.map((feature) => feature.id)).toEqual(["admin_networks", "admin_cohorts"]);
   });
 
+  it("locks All cohorts without the permission the cohort pages check", () => {
+    const cohorts = getAdminFeatures({ ...admin, canViewCohorts: false }).find((feature) => feature.id === "admin_cohorts");
+    expect(cohorts?.lockedReason).toBe(NO_PERMISSION);
+  });
+
   it("opens shipping with either the shipping or the network permission", () => {
     const shipping = (access: Partial<AdminAccess>) =>
       getAdminFeatures({ ...admin, ...access }).find((feature) => feature.id === "admin_shipping");
@@ -118,7 +139,7 @@ describe("getAdminFeatures", () => {
 });
 
 describe("getHomeTips", () => {
-  const base = { isPersonalContext: true, canViewDevices: true, beaconHref: "https://beacon.example", showDesktopApp: true };
+  const base = { isPersonalContext: true, canViewCohorts: true, beaconHref: "https://beacon.example", showDesktopApp: true };
 
   it("gives every tip somewhere to go", () => {
     for (const tip of getHomeTips(base)) {
@@ -135,9 +156,64 @@ describe("getHomeTips", () => {
   });
 
   it("drops the desktop app tip inside the desktop app, and the cohort tip without access", () => {
-    const ids = getHomeTips({ ...base, showDesktopApp: false, canViewDevices: false }).map((tip) => tip.id);
+    const ids = getHomeTips({ ...base, showDesktopApp: false, canViewCohorts: false }).map((tip) => tip.id);
     expect(ids).not.toContain("desktop_app");
     expect(ids).not.toContain("cohorts");
+  });
+});
+
+describe("getNexusOrgSlug", () => {
+  it("uses the stored slug when there is one", () => {
+    expect(getNexusOrgSlug({ organization_slug: "east-west", grp_title: "East/West" })).toBe("east-west");
+  });
+
+  it("falls back to the title the way Nexus does, so a slash can't split the path", () => {
+    expect(getNexusOrgSlug({ grp_title: "East/West" })).toBe("east-west");
+    expect(getNexusOrgSlug({ grp_title: "  Makerere_University Lab " })).toBe("makerere-university-lab");
+  });
+
+  it("encodes what is left as one path segment", () => {
+    expect(getNexusOrgSlug({ organization_slug: "a/b" })).toBe("a%2Fb");
+  });
+
+  it("is empty without an organisation", () => {
+    expect(getNexusOrgSlug(null)).toBe("");
+    expect(getNexusOrgSlug({ grp_title: "  " })).toBe("");
+  });
+});
+
+describe("canOpenAdminPage", () => {
+  it("needs the page's own permission, not only the panel", () => {
+    const features = getAdminFeatures({ ...admin, canViewSites: false });
+    expect(canOpenAdminPage("/admin/sites", features)).toBe(false);
+    expect(canOpenAdminPage("/admin/grids", features)).toBe(false);
+    expect(canOpenAdminPage("/admin/networks", features)).toBe(true);
+  });
+
+  it("hides pages the panel doesn't offer, and everything without the panel", () => {
+    expect(canOpenAdminPage("/admin/shipping", getAdminFeatures({ ...admin, shipping: false }))).toBe(false);
+    expect(canOpenAdminPage("/admin/networks", [])).toBe(false);
+  });
+
+  it("matches pages inside a section but not lookalikes", () => {
+    const features = getAdminFeatures(admin);
+    expect(canOpenAdminPage("/admin/cohorts/abc123", features)).toBe(true);
+    expect(canOpenAdminPage("/admin/sitesx", features)).toBe(false);
+  });
+});
+
+describe("isLockedOnHome", () => {
+  it("catches workspace pages the sidebar's route check misses", () => {
+    const features = getHomeFeatures({ ...personal, canViewCohorts: false, canViewSites: false });
+    expect(isLockedOnHome("/cohorts", features)).toBe(true);
+    expect(isLockedOnHome("/sites/my-sites", features)).toBe(true);
+    expect(isLockedOnHome("/devices/my-devices", features)).toBe(false);
+  });
+
+  it("leaves pages alone when their card is open or there is no card", () => {
+    const features = getHomeFeatures(personal);
+    expect(isLockedOnHome("/cohorts", features)).toBe(false);
+    expect(isLockedOnHome("/download", features)).toBe(false);
   });
 });
 

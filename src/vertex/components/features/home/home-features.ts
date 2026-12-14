@@ -34,7 +34,10 @@ export interface HomeAccess {
   isPersonalContext: boolean;
   /** Display name of the organisation workspace, e.g. "KCCA". Empty in the personal workspace. */
   organisationName: string;
+  /** Devices in an organisation. The personal workspace's own devices need no permission. */
   canViewDevices: boolean;
+  /** Cohort pages check DEVICE.VIEW in every workspace, including the personal one. */
+  canViewCohorts: boolean;
   canViewSites: boolean;
   canViewMembers: boolean;
   canViewRoles: boolean;
@@ -45,7 +48,7 @@ export interface HomeAccess {
 
 export interface AdminAccess {
   canViewNetworks: boolean;
-  canViewDevices: boolean;
+  canViewCohorts: boolean;
   canViewSites: boolean;
   canViewShipping: boolean;
   networkRequests: boolean;
@@ -65,6 +68,35 @@ export interface HomeTip {
 export const NO_PERMISSION = "Ask an admin for access";
 
 const locked = (allowed: boolean) => (allowed ? undefined : NO_PERMISSION);
+
+/**
+ * The organisation's path segment in Nexus links. The stored slug comes first; without one, Nexus
+ * matches the title by the rule in its own org-slug.ts, which also turns "/" into a dash. Encoded
+ * so nothing in it can split the path.
+ */
+export const getNexusOrgSlug = (group?: { organization_slug?: string; grp_title?: string } | null) => {
+  const slug =
+    group?.organization_slug?.trim() ||
+    (group?.grp_title ?? "").trim().toLowerCase().replace(/[\s_/?#%]+/g, "-");
+  return slug ? encodeURIComponent(slug) : "";
+};
+
+const isFeaturePage = (href: string, feature: HomeFeature) =>
+  !!feature.href && (href === feature.href || href.startsWith(`${feature.href}/`));
+
+/**
+ * Whether a recent admin page can still be opened: the Administrative Panel offers it (feature
+ * flags included) and the role has that page's own permission, not just access to the panel.
+ */
+export const canOpenAdminPage = (href: string, adminFeatures: HomeFeature[]) =>
+  adminFeatures.some((feature) => !feature.lockedReason && isFeaturePage(href, feature));
+
+/**
+ * Whether Home's own card for a page is locked. The sidebar's route check doesn't cover every
+ * workspace page (Cohorts and My Sites aren't in it), so recent pages ask the cards as well.
+ */
+export const isLockedOnHome = (href: string, features: HomeFeature[]) =>
+  features.some((feature) => !!feature.lockedReason && isFeaturePage(href, feature));
 
 export const getDevicesHref = (isPersonalContext: boolean) =>
   isPersonalContext ? ROUTE_LINKS.MY_DEVICES : ROUTE_LINKS.ORG_ASSETS;
@@ -109,7 +141,7 @@ export const getHomeFeatures = (access: HomeAccess): HomeFeature[] => {
       description: "Group devices and choose who can see their data.",
       icon: AqCollocation,
       href: ROUTE_LINKS.DEVICE_COHORTS,
-      lockedReason: locked(access.canViewDevices),
+      lockedReason: locked(access.canViewCohorts),
     },
   ];
 
@@ -166,7 +198,7 @@ export const getAdminFeatures = (access: AdminAccess): HomeFeature[] => {
     description: "Every cohort on the platform, across organisations.",
     icon: AqCollocation,
     href: ROUTE_LINKS.COHORTS,
-    lockedReason: locked(access.canViewDevices),
+    lockedReason: locked(access.canViewCohorts),
   });
 
   if (access.siteManagement) {
@@ -207,12 +239,12 @@ export const getAdminFeatures = (access: AdminAccess): HomeFeature[] => {
 /** Things people often don't know Vertex can do. Each one goes somewhere. */
 export const getHomeTips = ({
   isPersonalContext,
-  canViewDevices,
+  canViewCohorts,
   beaconHref,
   showDesktopApp,
 }: {
   isPersonalContext: boolean;
-  canViewDevices: boolean;
+  canViewCohorts: boolean;
   beaconHref: string;
   showDesktopApp: boolean;
 }): HomeTip[] => {
@@ -235,7 +267,7 @@ export const getHomeTips = ({
     },
   ];
 
-  if (canViewDevices) {
+  if (canViewCohorts) {
     tips.push({
       id: "cohorts",
       text: "Group devices into a cohort to share their data in one go.",

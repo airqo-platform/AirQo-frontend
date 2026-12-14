@@ -184,6 +184,15 @@ export default function HomeTour({ onClose }: { onClose: () => void }) {
     setPosition((previous) => (previous.top === next.top && previous.left === next.left ? previous : next));
   }, [targetRect, viewport, index]);
 
+  // Runs before focus moves into the card, so it still sees what opened the tour (Show me around),
+  // and hands focus back to it however the tour closes
+  useEffect(() => {
+    const opener = document.activeElement;
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+
   useEffect(() => {
     primaryRef.current?.focus();
   }, [index]);

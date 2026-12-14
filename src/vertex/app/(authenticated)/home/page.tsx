@@ -25,10 +25,13 @@ import {
   SectionTitle,
 } from "@/components/features/home/home-sections";
 import {
+  canOpenAdminPage,
   getAdminFeatures,
   getDevicesHref,
   getHomeFeatures,
   getHomeTips,
+  getNexusOrgSlug,
+  isLockedOnHome,
   type HomeFeature,
 } from "@/components/features/home/home-features";
 import { cn } from "@/lib/utils";
@@ -194,6 +197,9 @@ const WelcomePage = () => {
   const claimDevicePermissionDescription = usePermissionDescription(PERMISSIONS.DEVICE.CLAIM);
   const canViewMembers = usePermission(PERMISSIONS.MEMBER.VIEW);
   const canViewRoles = usePermission(PERMISSIONS.ROLE.VIEW);
+  // Cohort pages check DEVICE.VIEW themselves. contextPermissions.canViewDevices can't stand in
+  // for it: in the personal workspace it is always true, because people own their devices.
+  const canViewCohorts = usePermission(PERMISSIONS.DEVICE.VIEW);
   const contextPermissions = getContextPermissions();
 
   // ── Device data ────────────────────────────────────────────────────────────
@@ -248,8 +254,7 @@ const WelcomePage = () => {
 
   // ── Where Home can send people ─────────────────────────────────────────────
   const organisationName = formatTitle(activeGroup?.grp_title || "");
-  // Organisation slug used by Nexus: lowercase, spaces/underscores as dashes
-  const orgSlug = activeGroup?.grp_title?.toLowerCase().trim().replace(/[\s_]+/g, "-");
+  const orgSlug = getNexusOrgSlug(activeGroup);
   // Same rule as the Administrative Panel in the main menu
   const canViewAdminPanel = isPersonalContext && !!contextPermissions.canViewNetworks;
   const beaconHref = getBeaconUrl("/dashboard/home", activeGroup?.grp_title);
@@ -259,6 +264,7 @@ const WelcomePage = () => {
     isPersonalContext,
     organisationName,
     canViewDevices: !!contextPermissions.canViewDevices,
+    canViewCohorts: !!canViewCohorts,
     canViewSites: !!contextPermissions.canViewSites,
     canViewMembers: !!canViewMembers,
     canViewRoles: !!canViewRoles,
@@ -269,7 +275,7 @@ const WelcomePage = () => {
   const adminFeatures = canViewAdminPanel
     ? getAdminFeatures({
         canViewNetworks: !!contextPermissions.canViewNetworks,
-        canViewDevices: !!contextPermissions.canViewDevices,
+        canViewCohorts: !!canViewCohorts,
         canViewSites: !!contextPermissions.canViewSites,
         canViewShipping: !!contextPermissions.canViewShipping,
         networkRequests: vertexConfig.features.networkRequests,
@@ -280,7 +286,7 @@ const WelcomePage = () => {
 
   const tips = getHomeTips({
     isPersonalContext,
-    canViewDevices: !!contextPermissions.canViewDevices,
+    canViewCohorts: !!canViewCohorts,
     beaconHref,
     showDesktopApp,
   });
@@ -288,7 +294,12 @@ const WelcomePage = () => {
   const sidebarConfig = getSidebarConfig();
   const recentPages = visitedPages
     .filter((page) => page.href !== ROUTE_LINKS.HOME)
-    .filter((page) => (page.href.startsWith("/admin") ? canViewAdminPanel : isRouteAccessible(page.href, sidebarConfig)))
+    // Admin pages each have their own permission on top of the panel's, so ask the page
+    .filter((page) =>
+      page.href.startsWith("/admin")
+        ? canOpenAdminPage(page.href, adminFeatures)
+        : isRouteAccessible(page.href, sidebarConfig) && !isLockedOnHome(page.href, features)
+    )
     // Labels are stored with the page, so older entries pick up today's names
     .map((page) => ({ ...page, label: getCanonicalRoute(page.href)?.label ?? page.label }))
     .slice(0, MAX_RECENT_PAGES)

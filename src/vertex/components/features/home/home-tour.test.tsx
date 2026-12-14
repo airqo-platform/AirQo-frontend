@@ -94,6 +94,20 @@ describe("HomeTour", () => {
     expect(trackEvent).toHaveBeenCalledWith("home_tour_closed", { completed: false, steps_seen: 1, step_count: 2 });
   });
 
+  it("gives focus back to what opened it", async () => {
+    addTarget({ "data-tour": "home-status" });
+    const opener = document.createElement("button");
+    opener.textContent = "Show me around";
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { unmount } = render(<HomeTour onClose={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+
+    unmount();
+    expect(opener).toHaveFocus();
+  });
+
   it("closes straight away when there is nothing to show", () => {
     const onClose = vi.fn();
     render(<HomeTour onClose={onClose} />);

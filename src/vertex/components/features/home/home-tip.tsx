@@ -11,12 +11,28 @@ const TIP_FADE_MS = 200;
 const RING_RADIUS = 7.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+/** Still until the browser says motion is fine, and again as soon as reduced motion is turned on. */
+const useReducedMotion = () => {
+  const [reduce, setReduce] = useState(true);
+  useEffect(() => {
+    const media = window.matchMedia?.(REDUCED_MOTION);
+    if (!media) return;
+    const sync = () => setReduce(media.matches);
+    sync();
+    media.addEventListener?.("change", sync);
+    return () => media.removeEventListener?.("change", sync);
+  }, []);
+  return reduce;
+};
+
 const LINK_CLASSES =
   "group inline-flex items-center gap-2 rounded-sm text-left underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 /**
  * One tip at a time, changing every few seconds. It holds still while the pointer or focus is on
- * it, so nobody loses the tip they were about to select, and never moves with reduced motion.
+ * it, so nobody loses the tip they were about to select, and stops as soon as reduced motion is on.
  */
 export const HomeTip = ({
   tips,
@@ -27,34 +43,47 @@ export const HomeTip = ({
 }) => {
   const [index, setIndex] = useState(0);
   const [visible, setVisible] = useState(true);
-  const [canRotate, setCanRotate] = useState(false);
-  const pausedRef = useRef(false);
+  const reduceMotion = useReducedMotion();
+  const canRotate = !reduceMotion && tips.length > 1;
+  // Kept apart so moving the pointer away doesn't restart a tip that still has keyboard focus
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
   const arcRef = useRef<SVGCircleElement>(null);
 
   useEffect(() => {
-    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!media || media.matches || tips.length < 2) return;
-    setCanRotate(true);
+    if (!canRotate) return;
 
     // Time only counts while the tip isn't paused, so the ring and the swap stay in step
     let elapsed = 0;
+    // How far into the fade-out, or null while the tip is showing
+    let fading: number | null = null;
     let last = performance.now();
     let frame = 0;
-    let swapTimer = 0;
 
     const tick = (now: number) => {
       // A hidden tab hands back one long frame; don't let it skip several tips at once
-      const delta = Math.min(now - last, 100);
+      const delta = Math.max(0, Math.min(now - last, 100));
       last = now;
-      if (!pausedRef.current) elapsed += delta;
 
-      if (elapsed >= TIP_INTERVAL_MS) {
-        elapsed = 0;
+      if (hoveredRef.current || focusedRef.current) {
+        // Reached for mid-fade: bring the tip back and change it only once they've left
+        if (fading !== null) {
+          fading = null;
+          setVisible(true);
+        }
+      } else if (elapsed < TIP_INTERVAL_MS) {
+        elapsed = Math.min(elapsed + delta, TIP_INTERVAL_MS);
+      } else if (fading === null) {
+        fading = 0;
         setVisible(false);
-        swapTimer = window.setTimeout(() => {
+      } else {
+        fading += delta;
+        if (fading >= TIP_FADE_MS) {
+          fading = null;
+          elapsed = 0;
           setIndex((current) => (current + 1) % tips.length);
           setVisible(true);
-        }, TIP_FADE_MS);
+        }
       }
 
       if (arcRef.current) {
@@ -66,9 +95,10 @@ export const HomeTip = ({
     frame = window.requestAnimationFrame(tick);
     return () => {
       window.cancelAnimationFrame(frame);
-      window.clearTimeout(swapTimer);
+      // Stopped mid-fade (reduced motion turned on): never leave the tip invisible
+      setVisible(true);
     };
-  }, [tips.length]);
+  }, [canRotate, tips.length]);
 
   const tip = tips[index % tips.length];
   if (!tip) return null;
@@ -127,20 +157,21 @@ export const HomeTip = ({
     );
   }
 
-  const pause = () => {
-    pausedRef.current = true;
-  };
-  const resume = () => {
-    pausedRef.current = false;
-  };
-
   return (
     <div
       data-tour="home-tip"
-      onMouseEnter={pause}
-      onMouseLeave={resume}
-      onFocus={pause}
-      onBlur={resume}
+      onMouseEnter={() => {
+        hoveredRef.current = true;
+      }}
+      onMouseLeave={() => {
+        hoveredRef.current = false;
+      }}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRef.current = false;
+      }}
       className="relative flex h-full min-h-28 flex-col justify-between overflow-hidden rounded-xl border border-primary/15 bg-primary/[0.03] p-4 shadow-sm transition-colors hover:border-primary/30 sm:p-5"
     >
       {canRotate && (
