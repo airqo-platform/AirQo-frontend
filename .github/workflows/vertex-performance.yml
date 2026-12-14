@@ -22,6 +22,8 @@ jobs:
     defaults:
       run:
         working-directory: ./src/vertex
+    env:
+      NEXT_PUBLIC_API_URL: https://staging-vertex.airqo.net/api/v2/
 
     steps:
       - name: Checkout Code
