@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { useRecentlyVisited } from "./useRecentlyVisited";
+import { getCanonicalRoute, useRecentlyVisited } from "./useRecentlyVisited";
 import { renderHookWithProviders } from "../../test/utils/renderHookWithProviders";
 import { usePathname } from "next/navigation";
 import { ROUTE_LINKS } from "@/core/routes";
@@ -66,5 +66,16 @@ describe("useRecentlyVisited", () => {
     expect(result.current.visitedPages).toHaveLength(4);
     expect(result.current.visitedPages[0].label).toBe("Sites");
     expect(result.current.visitedPages[3].label).toBe("3"); // 4 is pushed out
+  });
+
+  it("names the pages Home links back to", () => {
+    expect(getCanonicalRoute("/devices/overview/abc123")).toEqual({ label: "Devices", href: "/devices/overview" });
+    expect(getCanonicalRoute("/sites/my-sites")).toEqual({ label: "My Sites", href: "/sites/my-sites" });
+    expect(getCanonicalRoute("/sites/overview")).toEqual({ label: "Sites", href: "/sites/overview" });
+    expect(getCanonicalRoute("/cohorts/c1")).toEqual({ label: "Cohorts", href: "/cohorts" });
+    // The admin list keeps its own entry
+    expect(getCanonicalRoute("/admin/cohorts/c1")).toEqual({ label: "Cohorts", href: "/admin/cohorts" });
+    // A site's own page could belong to either list, so it isn't recorded
+    expect(getCanonicalRoute("/sites/s1")).toBeNull();
   });
 });

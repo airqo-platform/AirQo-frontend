@@ -117,6 +117,8 @@ const Topbar: React.FC<TopbarProps> = ({ onMenuClick }) => {
           <div className="flex items-center gap-2">
             <button
               onClick={onMenuClick}
+              aria-label="Open main menu"
+              data-tour="app-menu"
               className="inline-flex items-center justify-center focus:outline-none min-h-[32px] hover:bg-blue-50 p-2 rounded-md transition-colors duration-200 dark:hover:bg-primary/10"
             >
               <span>
@@ -153,6 +155,7 @@ const Topbar: React.FC<TopbarProps> = ({ onMenuClick }) => {
               className="text-muted-foreground hover:text-foreground rounded-full p-2"
               title="Help & Feedback"
               aria-label="Help & Feedback"
+              data-tour="help"
               Icon={AqHelpCircle}
               iconClassName="!h-7 !w-7"
             />
