@@ -9,6 +9,8 @@ import ReusableDialog from '@/components/shared/dialog/ReusableDialog';
 import { useBanner } from '@/context/banner-context';
 import { useBannerWithDelay } from '@/core/hooks/useBannerWithDelay';
 import { getApiErrorMessage } from '@/core/utils/getApiErrorMessage';
+import { BatchOutcomeView } from './BatchOutcomeView';
+import { outcomeFromError, outcomeFromResponse, type BatchOutcome } from './batch-outcome';
 
 interface PrepareShippingModalProps {
     isOpen: boolean;
@@ -23,6 +25,9 @@ export const PrepareShippingModal: React.FC<PrepareShippingModalProps> = ({ isOp
     const [isImporting, setIsImporting] = useState(false);
     const [filePreview, setFilePreview] = useState<{ headers: string[], data: unknown[][], fileName: string } | null>(null);
     const [selectedColumn, setSelectedColumn] = useState<number>(0);
+    // Set when a request leaves at least one device unprepared: the dialog then
+    // lists which devices failed and why instead of closing.
+    const [outcome, setOutcome] = useState<BatchOutcome | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const { showBanner } = useBanner();
     const { showBannerWithDelay } = useBannerWithDelay();
@@ -39,9 +44,21 @@ export const PrepareShippingModal: React.FC<PrepareShippingModalProps> = ({ isOp
             });
         },
         onError: (error) => {
+            const allFailed = outcomeFromError(error);
+            if (allFailed) {
+                // errors.failed_preparations is a list of objects, which the
+                // generic error helper can't turn into a sentence.
+                setOutcome(allFailed);
+                return;
+            }
             showBanner({ severity: 'error', message: `Batch Preparation Failed: ${getApiErrorMessage(error)}`, scoped: true });
         },
     });
+
+    const handleClose = () => {
+        setOutcome(null);
+        onClose();
+    };
 
     const handleAddDevice = () => {
         const trimmedInput = currentInput.trim();
@@ -198,14 +215,18 @@ export const PrepareShippingModal: React.FC<PrepareShippingModalProps> = ({ isOp
         createBatch(
             { deviceNames: devices, tokenType, batchName: trimmedBatchName },
             {
-                onSuccess: () => {
-                    // Reset form state
+                onSuccess: (data) => {
+                    // The batch exists now, so the form starts over either way
                     setDevices([]);
                     setCurrentInput('');
                     setTokenType('readable');
                     setBatchName('');
-                    // Close modal
-                    onClose();
+                    const result = outcomeFromResponse(data);
+                    if (result.failed.length > 0) {
+                        setOutcome(result);
+                    } else {
+                        onClose();
+                    }
                 }
             }
         );
@@ -216,11 +237,19 @@ export const PrepareShippingModal: React.FC<PrepareShippingModalProps> = ({ isOp
             size="4xl"
             maxHeight='80vh'
             isOpen={isOpen}
-            onClose={onClose}
-            title="Prepare New Batch for Shipping"
+            onClose={handleClose}
+            title={outcome ? 'Shipping Batch Results' : 'Prepare New Batch for Shipping'}
             showCloseButton
-            preventBackdropClose={false}
+            // A stray click outside would lose the failed list, which isn't saved anywhere
+            preventBackdropClose={outcome !== null}
         >
+            {outcome ? (
+                <BatchOutcomeView
+                    outcome={outcome}
+                    onBack={outcome.batchName ? undefined : () => setOutcome(null)}
+                    onDone={handleClose}
+                />
+            ) : (
             <div className="space-y-6 py-2">
                 {filePreview && (
                     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -322,6 +351,7 @@ export const PrepareShippingModal: React.FC<PrepareShippingModalProps> = ({ isOp
                     </div>
                 </form>
             </div>
+            )}
         </ReusableDialog>
     );
 };
