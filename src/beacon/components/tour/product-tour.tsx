@@ -55,7 +55,13 @@ export function ProductTour({ steps, title, onClose }: Readonly<ProductTourProps
   )
   const nextButtonRef = useRef<HTMLButtonElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
+  // Whether the press that ends in a click began off the card, so selecting text in the card and
+  // letting go outside it doesn't close the tour
+  const pressStartedOffCardRef = useRef(false)
   const currentStep = steps[index]
+
+  const isOffCard = (target: EventTarget | null) =>
+    !(target instanceof Node && cardRef.current?.contains(target))
 
   useEffect(() => {
     setMounted(true)
@@ -145,7 +151,19 @@ export function ProductTour({ steps, title, onClose }: Readonly<ProductTourProps
   if (!currentStep || !mounted) return null
 
   return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: TOUR_Z_INDEX }} data-testid="product-tour">
+    // A click anywhere off the card closes the tour, like the close button. The page underneath
+    // doesn't get the click.
+    <div
+      className="fixed inset-0"
+      style={{ zIndex: TOUR_Z_INDEX }}
+      data-testid="product-tour"
+      onPointerDown={(event) => {
+        pressStartedOffCardRef.current = isOffCard(event.target)
+      }}
+      onClick={(event) => {
+        if (pressStartedOffCardRef.current && isOffCard(event.target)) onClose("dismissed", stepsViewed())
+      }}
+    >
       {targetRect ? (
         <div
           aria-hidden="true"
