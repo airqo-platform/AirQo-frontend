@@ -4,7 +4,7 @@ rollingUpdate:
   maxUnavailable: 1
 image:
   repository: airqoacr.azurecr.io/airqo-stage-beacon
-  tag: stage-c0cd0afe-1797228297
+  tag: stage-4b8525bd-1797258366
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ''
