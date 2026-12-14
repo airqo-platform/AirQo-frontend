@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ReusableTable from "./ReusableTable";
 
@@ -61,6 +62,48 @@ describe("ReusableTable", () => {
 
       expect(nav.replace).toHaveBeenCalledTimes(1);
       expect(nav.replace).toHaveBeenCalledWith("/test-path?", { scroll: false });
+    });
+  });
+  describe("search", () => {
+    const columns = [{ key: "name", render: (val: unknown) => String(val) }];
+    const devices = ["airqo_g5241", "airqo_g5242", "airqo_g5214", "airqo_g5341"].map(
+      (name, i) => ({ id: i + 1, name })
+    );
+
+    async function search(mode: "fuzzy" | "contains" | undefined, term: string) {
+      const user = userEvent.setup();
+      render(
+        <ReusableTable
+          columns={columns as never}
+          data={devices}
+          searchableColumns={["name"]}
+          searchMode={mode}
+          tableId={false}
+        />
+      );
+      await user.type(screen.getByPlaceholderText("Search..."), term);
+    }
+
+    it("tolerates typos by default, so near-identical names also match", async () => {
+      await search(undefined, "airqo_g5241");
+      expect(screen.getByText("airqo_g5241")).toBeInTheDocument();
+      expect(screen.getByText("airqo_g5242")).toBeInTheDocument();
+    });
+
+    it("keeps only rows containing the term in contains mode", async () => {
+      await search("contains", "AIRQO_G5241");
+      expect(screen.getByText("airqo_g5241")).toBeInTheDocument();
+      expect(screen.queryByText("airqo_g5242")).not.toBeInTheDocument();
+      expect(screen.queryByText("airqo_g5214")).not.toBeInTheDocument();
+      expect(screen.queryByText("airqo_g5341")).not.toBeInTheDocument();
+    });
+
+    it("needs every word in one column in contains mode", async () => {
+      await search("contains", "airqo 41");
+      expect(screen.getByText("airqo_g5241")).toBeInTheDocument();
+      expect(screen.getByText("airqo_g5341")).toBeInTheDocument();
+      expect(screen.queryByText("airqo_g5242")).not.toBeInTheDocument();
+      expect(screen.queryByText("airqo_g5214")).not.toBeInTheDocument();
     });
   });
 });
