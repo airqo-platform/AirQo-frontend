@@ -106,7 +106,13 @@ export default function HomeTour({ onClose }: { onClose: () => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const furthestRef = useRef(0);
+  // Whether the press that ends in a click began off the card, so selecting text in the card and
+  // letting go outside it doesn't close the tour
+  const pressStartedOffCardRef = useRef(false);
   const step = steps[index];
+
+  const isOffCard = (target: EventTarget | null) =>
+    !(target instanceof Node && cardRef.current?.contains(target));
 
   const close = React.useCallback(
     (completed: boolean) => {
@@ -233,9 +239,19 @@ export default function HomeTour({ onClose }: { onClose: () => void }) {
     step.fallbackDescription && !findVisible(step.target) ? step.fallbackDescription : step.description;
 
   return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: TOUR_Z_INDEX }} data-testid="home-tour">
-      {/* Swallows clicks so the page underneath can't be used mid-tour */}
-      <div className="absolute inset-0" aria-hidden="true" />
+    // A click anywhere off the card closes the tour, like the close button. The page underneath
+    // doesn't get the click.
+    <div
+      className="fixed inset-0"
+      style={{ zIndex: TOUR_Z_INDEX }}
+      data-testid="home-tour"
+      onPointerDown={(event) => {
+        pressStartedOffCardRef.current = isOffCard(event.target);
+      }}
+      onClick={(event) => {
+        if (pressStartedOffCardRef.current && isOffCard(event.target)) close(false);
+      }}
+    >
       {targetRect ? (
         <div
           aria-hidden="true"

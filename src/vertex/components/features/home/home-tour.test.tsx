@@ -94,6 +94,47 @@ describe("HomeTour", () => {
     expect(trackEvent).toHaveBeenCalledWith("home_tour_closed", { completed: false, steps_seen: 1, step_count: 2 });
   });
 
+  it("closes on a click anywhere off the card without counting as finished", async () => {
+    const onClose = vi.fn();
+    addTarget({ "data-tour": "home-status" });
+    addTarget({ "data-tour": "help" });
+
+    render(<HomeTour onClose={onClose} />);
+    await userEvent.click(screen.getByTestId("home-tour"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(trackEvent).toHaveBeenCalledWith("home_tour_closed", { completed: false, steps_seen: 1, step_count: 2 });
+  });
+
+  it("stays open on clicks inside the card", async () => {
+    const onClose = vi.fn();
+    addTarget({ "data-tour": "home-status" });
+    addTarget({ "data-tour": "help" });
+
+    render(<HomeTour onClose={onClose} />);
+    await userEvent.click(screen.getByRole("heading", { name: "Your devices at a glance" }));
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Stuck? Tell us" })).toBeInTheDocument();
+  });
+
+  it("stays open when a press starts in the card and ends off it", async () => {
+    const onClose = vi.fn();
+    addTarget({ "data-tour": "home-status" });
+
+    render(<HomeTour onClose={onClose} />);
+    const overlay = screen.getByTestId("home-tour");
+    // Selecting text in the card and letting go outside it: the browser sends the click to the overlay
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: screen.getByRole("heading", { name: "Your devices at a glance" }) },
+      { target: overlay },
+      { keys: "[/MouseLeft]", target: overlay },
+    ]);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("gives focus back to what opened it", async () => {
     addTarget({ "data-tour": "home-status" });
     const opener = document.createElement("button");
