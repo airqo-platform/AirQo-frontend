@@ -13,6 +13,8 @@ Vertex reads both when the server runs, not when the image is built (`lib/public
 
 **Staging and PR previews send nothing.** They carry the same key as production (PR previews read `sta-env-vertex` too), so `lib/analytics.ts` keeps PostHog off on any host containing `stage`, `staging` or `preview`, whatever the environment holds. To check analytics there, set `SEND_FROM_TEST_SERVERS` in that file to `true` on a branch, and back to `false` before it merges.
 
+**Lighthouse CI sends nothing either.** The Performance Guardrails check builds with `sta-env-vertex` and runs on `localhost`, which the host check above lets through, so `lighthouserc.json` starts the server with `NEXT_PUBLIC_POSTHOG_KEY` blank. Otherwise every CI run would record pageviews and replays in the live project, and its audits would change whenever a PostHog project setting does: turning on session replay makes PostHog load `posthog-recorder.js` beside `surveys.js`, which share a module, and failed `duplicated-javascript-insight`.
+
 Code lives in:
 
 - `lib/track.ts` — what the rest of Vertex imports: `trackEvent`, the sign-in helpers and `resetAnalytics`. It only forwards calls.
