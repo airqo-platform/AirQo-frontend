@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Fix: Sync Groups works on deployed Beacon
+
+- **Sync Groups** (top bar, AirQo only) called `/api/v1/groups/sync`, which the gateway doesn't route to beacon-api, so it always failed with a 404 outside local development. New organisations never reached Beacon, and their pages returned "Group(s) not found". `syncGroups()` now builds its URL with `getEndpoint()` like the other syncs.
+- `tests/unit/airqo/sync-endpoints.test.js` checks that every sync goes through `/api/v1/beacon` on a deployment.
+
 ### Feature: Config-driven Beacon, mock backend and template export
 
 One codebase now serves AirQo's Beacon and a domain-neutral Beacon template, instead of a separate copy that would drift.
