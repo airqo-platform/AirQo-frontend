@@ -1001,7 +1001,8 @@ class ApiService {
       throw new Error('Authentication required to sync groups')
     }
 
-    const url = `${this.baseUrl}/api/v1/groups/sync`
+    const endpoint = this.getEndpoint('/groups/sync')
+    const url = `${this.baseUrl}${endpoint}`
     return this.fetchWithRetry<any>(url, {
       method: 'POST',
       headers: {
