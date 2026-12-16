@@ -91,9 +91,10 @@ export const DashboardStatsCards = () => {
         />
 
         <StatCard
-          title="Operational"
+          title="Live"
           value={metrics.operational}
-          description={getStatusExplanation("Operational")}
+          total={metrics.total}
+          description={getStatusExplanation("Live")}
           icon={<AqMonitor className="w-6 h-6" />}
           isLoading={isLoading}
           onClick={() => handleNavigation('?status=operational')}
@@ -102,9 +103,10 @@ export const DashboardStatsCards = () => {
         />
 
         <StatCard
-          title="Transmitting"
+          title="Awaiting calibration"
           value={metrics.transmitting ?? "N/A"}
-          description={getStatusExplanation("Transmitting")}
+          total={metrics.total}
+          description={getStatusExplanation("Awaiting calibration")}
           icon={<AqMonitor className="w-6 h-6" />}
           isLoading={isLoading}
           onClick={() => handleNavigation('?status=transmitting')}
@@ -113,9 +115,10 @@ export const DashboardStatsCards = () => {
         />
 
         <StatCard
-          title="Not Transmitting"
+          title="Offline"
           value={metrics.notTransmitting}
-          description={getStatusExplanation("Not Transmitting")}
+          total={metrics.total}
+          description={getStatusExplanation("Offline")}
           icon={<AqWifiOff className="w-6 h-6" />}
           isLoading={isLoading}
           onClick={() => handleNavigation('?status=not_transmitting')}
@@ -124,9 +127,10 @@ export const DashboardStatsCards = () => {
         />
 
         <StatCard
-          title="Data Available"
+          title="Recently offline"
           value={metrics.dataAvailable}
-          description={getStatusExplanation("Data Available")}
+          total={metrics.total}
+          description={getStatusExplanation("Recently offline")}
           icon={<AqData className="w-6 h-6" />}
           isLoading={isLoading}
           onClick={() => handleNavigation('?status=data_available')}

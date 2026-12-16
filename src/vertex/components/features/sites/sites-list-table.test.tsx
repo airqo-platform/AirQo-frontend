@@ -65,7 +65,7 @@ describe("SitesTable", () => {
     render(<SitesTable />);
 
     expect(screen.getByText("kampala road")).toBeInTheDocument();
-    expect(screen.getByText("Operational")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
   });
 
   it("navigates to the site detail page when a row is clicked", async () => {

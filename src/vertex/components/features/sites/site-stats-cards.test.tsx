@@ -24,7 +24,7 @@ describe("SiteStatsCards", () => {
   it("renders every metric from the summary", () => {
     vi.mocked(useSiteStatistics).mockReturnValue({
       summary: {
-        total_sites: 40,
+        total_sites: 50,
         operational: 10,
         transmitting: 15,
         not_transmitting: 5,
@@ -36,15 +36,16 @@ describe("SiteStatsCards", () => {
     render(<SiteStatsCards />);
 
     expect(screen.getByText("Total Sites")).toBeInTheDocument();
-    expect(screen.getByText("40")).toBeInTheDocument();
-    expect(screen.getByText("Operational")).toBeInTheDocument();
+    expect(screen.getByText("50")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
     expect(screen.getByText("10")).toBeInTheDocument();
-    expect(screen.getByText("Transmitting")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting calibration")).toBeInTheDocument();
     expect(screen.getByText("15")).toBeInTheDocument();
-    expect(screen.getByText("Not Transmitting")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
-    expect(screen.getByText("Data Available")).toBeInTheDocument();
+    expect(screen.getByText("Recently offline")).toBeInTheDocument();
     expect(screen.getByText("20")).toBeInTheDocument();
+    expect(screen.getAllByText("of 50")).toHaveLength(4);
   });
 
   it("defaults every metric to zero when there is no summary yet", () => {
@@ -56,6 +57,7 @@ describe("SiteStatsCards", () => {
     render(<SiteStatsCards />);
 
     expect(screen.getAllByText("0").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^of /)).not.toBeInTheDocument();
   });
 
   it("navigates with a status filter when a card is clicked", async () => {
@@ -67,7 +69,7 @@ describe("SiteStatsCards", () => {
     const user = userEvent.setup();
     render(<SiteStatsCards />);
 
-    await user.click(screen.getByRole("button", { name: "View operational" }));
+    await user.click(screen.getByRole("button", { name: "View live: 1 of 1" }));
     expect(pushMock).toHaveBeenCalledWith("?status=operational");
   });
 

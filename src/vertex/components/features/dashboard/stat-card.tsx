@@ -15,6 +15,8 @@ import { cn } from "@/lib/utils";
 interface StatCardProps {
     title: string;
     value: number | string;
+    /** Shows "of {total}" beside the value, for a card that counts part of a whole. */
+    total?: number;
     description?: string;
     icon: React.ReactNode;
     isLoading?: boolean;
@@ -27,6 +29,7 @@ interface StatCardProps {
 export const StatCard = ({
     title,
     value,
+    total,
     description,
     icon,
     isLoading,
@@ -93,6 +96,8 @@ export const StatCard = ({
     };
 
     const config = sizeConfig[size];
+    const showTotal = typeof value === "number" && !!total;
+    const actionLabel = `View ${title.toLowerCase()}`;
 
     if (isLoading) {
         return (
@@ -128,7 +133,7 @@ export const StatCard = ({
                 }}
                 role={onClick ? "button" : undefined}
                 tabIndex={onClick ? 0 : undefined}
-                aria-label={onClick ? `View ${title.toLowerCase()}` : undefined}
+                aria-label={onClick ? (showTotal ? `${actionLabel}: ${value} of ${total}` : actionLabel) : undefined}
             >
                 <CardContent className={cn("flex flex-col h-full justify-between", config.padding, config.gap)}>
                     <div className="flex items-start justify-between">
@@ -151,9 +156,14 @@ export const StatCard = ({
                         </div>
                     </div>
                     <div className="flex items-end justify-between">
-                        <span className={cn("font-bold text-foreground", config.valueSize)}>
-                            {value}
-                        </span>
+                        <p className="flex items-baseline gap-1.5">
+                            <span className={cn("font-bold text-foreground", config.valueSize)}>
+                                {value}
+                            </span>
+                            {showTotal && (
+                                <span className="text-sm text-muted-foreground">of {total}</span>
+                            )}
+                        </p>
                         <div className={cn(config.iconContainer, getIconColor())}>
                             {icon}
                         </div>

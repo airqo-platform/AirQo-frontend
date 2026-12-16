@@ -173,10 +173,10 @@ export const mockAdapter: VertexAdapter = (() => {
         message: "Mock device count loaded successfully",
         summary: {
           total_monitors: devices.length,
-          operational: devices.filter((device) => device.isActive).length,
-          transmitting: devices.filter((device) => device.isOnline).length,
-          not_transmitting: devices.filter((device) => !device.isOnline).length,
-          data_available: devices.filter((device) => device.lastActive).length,
+          operational: devices.filter((device) => device.isOnline && device.rawOnlineStatus).length,
+          transmitting: devices.filter((device) => !device.isOnline && device.rawOnlineStatus).length,
+          not_transmitting: devices.filter((device) => !device.isOnline && !device.rawOnlineStatus).length,
+          data_available: devices.filter((device) => device.isOnline && !device.rawOnlineStatus).length,
         },
       };
     },
