@@ -13,6 +13,7 @@ import type {
   UpdateClientResponse,
   ActivateClientRequest,
   ActivateClientResponse,
+  DeclineClientActivationResponse,
   RequestClientActivationResponse,
   GenerateTokenRequest,
   GenerateTokenResponse,
@@ -179,6 +180,30 @@ export class ClientService {
     }
 
     return data as ActivateClientResponse;
+  }
+
+  async declineClientActivation(
+    clientId: string,
+    reason?: string
+  ): Promise<DeclineClientActivationResponse> {
+    const normalizedReason = reason?.trim();
+    if (normalizedReason && normalizedReason.length > 500) {
+      throw new Error('Decline reason must be 500 characters or fewer');
+    }
+
+    await this.ensureAuthenticated();
+    const response = await this.authenticatedClient.post<
+      DeclineClientActivationResponse | ApiErrorResponse
+    >(`/users/clients/decline-activation/${encodeURIComponent(clientId)}`, {
+      ...(normalizedReason ? { reason: normalizedReason } : {}),
+    });
+    const data = response.data;
+
+    if ('success' in data && !data.success) {
+      throw new Error(data.message || 'Failed to decline client activation');
+    }
+
+    return data as DeclineClientActivationResponse;
   }
 
   // Request client activation

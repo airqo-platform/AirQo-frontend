@@ -28,6 +28,7 @@ import { PermissionGuard } from '@/shared/components/PermissionGuard';
 import { useRBAC } from '@/shared/hooks';
 import type { Client } from '@/shared/types/api';
 import { refreshWithToast } from '@/shared/utils/refreshWithToast';
+import { sanitizeErrorForLogging } from '@/shared/utils/sanitizeErrorForLogging';
 
 type TableClient = Client & { id: string };
 
@@ -81,6 +82,12 @@ const ClientsAdminPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshingSecret, setIsRefreshingSecret] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
+  const [declineDialogState, setDeclineDialogState] = useState<{
+    clientId: string;
+    clientName: string;
+  } | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
+  const [isDeclining, setIsDeclining] = useState(false);
 
   // Fetch all clients
   const {
@@ -225,6 +232,29 @@ const ClientsAdminPage: React.FC = () => {
     }
   };
 
+  const handleDeclineActivation = async () => {
+    if (!declineDialogState) return;
+    setIsDeclining(true);
+    try {
+      await clientService.declineClientActivation(
+        declineDialogState.clientId,
+        declineReason
+      );
+      toast.success('Activation request declined');
+      setDeclineDialogState(null);
+      setDeclineReason('');
+      void mutate();
+    } catch (error) {
+      toast.error(getUserFriendlyErrorMessage(error));
+      console.error(
+        'Decline client activation error:',
+        sanitizeErrorForLogging(error)
+      );
+    } finally {
+      setIsDeclining(false);
+    }
+  };
+
   const handleRefresh = useCallback(async () => {
     try {
       await refreshWithToast(() => mutate(), 'Clients refreshed successfully');
@@ -236,15 +266,35 @@ const ClientsAdminPage: React.FC = () => {
 
   const renderStatus = useCallback((value: unknown, item: TableClient) => {
     return (
-      <span
-        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-          item.isActive
-            ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
-            : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300'
-        }`}
-      >
-        {item.isActive ? 'Active' : 'Inactive'}
-      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+            item.isActive
+              ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
+              : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300'
+          }`}
+        >
+          {item.isActive ? 'Active' : 'Inactive'}
+        </span>
+        {item.activationRequest?.status && (
+          <span
+            title={item.activationRequest.declineReason || undefined}
+            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              item.activationRequest.status === 'pending'
+                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300'
+                : item.activationRequest.status === 'declined'
+                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-300'
+                  : 'bg-muted text-muted-foreground'
+            }`}
+          >
+            {item.activationRequest.status === 'pending'
+              ? 'Activation pending'
+              : item.activationRequest.status === 'declined'
+                ? 'Activation declined'
+                : `Request ${item.activationRequest.status}`}
+          </span>
+        )}
+      </div>
     );
   }, []);
 
@@ -363,6 +413,23 @@ const ClientsAdminPage: React.FC = () => {
                 )}
               </Button>
             </Tooltip>
+            {item.activationRequest?.status === 'pending' && !item.isActive && (
+              <Button
+                size="sm"
+                variant="outlined"
+                onClick={() => {
+                  setDeclineDialogState({
+                    clientId: item._id,
+                    clientName: item.name,
+                  });
+                  setDeclineReason('');
+                }}
+                disabled={isDeclining}
+                aria-label={`Decline activation request for ${item.name}`}
+              >
+                Decline
+              </Button>
+            )}
             <Tooltip content="Delete client">
               <Button
                 size="sm"
@@ -389,6 +456,7 @@ const ClientsAdminPage: React.FC = () => {
       hasAnyPermission,
       router,
       isActivating,
+      isDeclining,
     ]
   );
 
@@ -570,6 +638,70 @@ const ClientsAdminPage: React.FC = () => {
           </Dialog>
 
           {/* Activate/Deactivate Confirmation Dialog */}
+          <Dialog
+            isOpen={declineDialogState !== null}
+            onClose={() => {
+              if (isDeclining) return;
+              setDeclineDialogState(null);
+              setDeclineReason('');
+            }}
+            title="Decline activation request"
+            size="md"
+          >
+            <div className="space-y-4">
+              <p className="text-foreground">
+                Decline the activation request for{' '}
+                <span className="font-semibold">
+                  {declineDialogState?.clientName}
+                </span>
+                ? The client owner will be notified by email.
+              </p>
+              <label
+                htmlFor="activation-decline-reason"
+                className="block text-sm font-medium text-foreground"
+              >
+                Reason{' '}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
+              </label>
+              <textarea
+                id="activation-decline-reason"
+                value={declineReason}
+                onChange={event =>
+                  setDeclineReason(event.target.value.slice(0, 500))
+                }
+                maxLength={500}
+                rows={4}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder="Add a reason for the decision"
+              />
+              <p className="text-right text-xs text-muted-foreground">
+                {declineReason.length}/500
+              </p>
+              <div className="flex justify-end gap-3">
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setDeclineDialogState(null);
+                    setDeclineReason('');
+                  }}
+                  disabled={isDeclining}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="filled"
+                  onClick={handleDeclineActivation}
+                  loading={isDeclining}
+                  className="bg-red-600 hover:bg-red-700"
+                >
+                  {isDeclining ? 'Declining...' : 'Decline request'}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+
           <Dialog
             isOpen={activateDialogState.isOpen}
             onClose={() =>
