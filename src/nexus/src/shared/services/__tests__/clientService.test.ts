@@ -1,7 +1,8 @@
 const mockPost = jest.fn();
+const mockGet = jest.fn();
 
 jest.mock('../apiClient', () => ({
-  createAuthenticatedClient: () => ({ post: mockPost }),
+  createAuthenticatedClient: () => ({ get: mockGet, post: mockPost }),
   createOpenClient: () => ({}),
 }));
 
@@ -56,5 +57,53 @@ describe('ClientService.declineClientActivation', () => {
       service.declineClientActivation('client-1', 'x'.repeat(501))
     ).rejects.toThrow('500 characters or fewer');
     expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ClientService client pagination', () => {
+  let service: ClientService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new ClientService();
+  });
+
+  it('loads all API pages so client-side table counts and filters are complete', async () => {
+    mockGet
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: 'first page',
+          clients: [{ _id: 'client-1' }, { _id: 'client-2' }],
+          meta: { total: 3, skip: 0, limit: 2, page: 1, pages: 2 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: 'second page',
+          clients: [{ _id: 'client-3' }],
+          meta: { total: 3, skip: 2, limit: 2, page: 2, pages: 2 },
+        },
+      });
+
+    const result = await service.getClients();
+
+    expect(result.clients.map(client => client._id)).toEqual([
+      'client-1',
+      'client-2',
+      'client-3',
+    ]);
+    expect(result.meta).toMatchObject({
+      total: 3,
+      skip: 0,
+      limit: 3,
+      page: 1,
+      pages: 1,
+    });
+    expect(mockGet.mock.calls.map(([url]) => url)).toEqual([
+      '/users/clients',
+      '/users/clients?skip=2&limit=2',
+    ]);
   });
 });

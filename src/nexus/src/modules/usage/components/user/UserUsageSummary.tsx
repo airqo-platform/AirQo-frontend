@@ -118,7 +118,7 @@ const UserUsageSummary: React.FC<UserUsageSummaryProps> = ({
             {data.first_seen ? (
               <>
                 {formatDateTime(data.first_seen, UTC_TIMESTAMP_OPTIONS)}
-                <span className="ml-1 text-muted-foreground">UTC</span>
+                <span className="ml-1 text-muted-foreground"> UTC</span>
               </>
             ) : (
               DASH
@@ -134,7 +134,7 @@ const UserUsageSummary: React.FC<UserUsageSummaryProps> = ({
             {data.last_seen ? (
               <>
                 {formatDateTime(data.last_seen, UTC_TIMESTAMP_OPTIONS)}
-                <span className="ml-1 text-muted-foreground">UTC</span>
+                <span className="ml-1 text-muted-foreground"> UTC</span>
               </>
             ) : (
               DASH
