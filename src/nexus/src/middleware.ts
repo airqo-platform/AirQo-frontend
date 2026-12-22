@@ -96,7 +96,9 @@ export default async function middleware(req: NextRequest) {
   }
 
   const signInUrl = new URL('/user/login', req.url);
-  signInUrl.searchParams.set('callbackUrl', req.url);
+  // req.url may contain the internal pod origin behind the production proxy.
+  // Keep the callback same-origin by passing only the requested path/query.
+  signInUrl.searchParams.set('callbackUrl', `${pathname}${req.nextUrl.search}`);
   return NextResponse.redirect(signInUrl);
 }
 

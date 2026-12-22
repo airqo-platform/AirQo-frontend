@@ -389,6 +389,12 @@ export interface Client {
     };
   };
   access_token?: ClientAccessToken;
+  activationRequest?: {
+    status?: 'pending' | 'approved' | 'declined' | string;
+    requestedAt?: string;
+    requestCount?: number;
+    declineReason?: string;
+  } | null;
 }
 
 export interface FeedbackSubmissionMetadata extends Record<string, unknown> {
@@ -1763,6 +1769,12 @@ export interface ActivateClientResponse {
   success: boolean;
   message: string;
   client: Client;
+}
+
+export interface DeclineClientActivationResponse {
+  success: boolean;
+  message: string;
+  declined_client: Client;
 }
 
 export interface RequestClientActivationResponse {

@@ -13,6 +13,7 @@ import type {
   UpdateClientResponse,
   ActivateClientRequest,
   ActivateClientResponse,
+  DeclineClientActivationResponse,
   RequestClientActivationResponse,
   GenerateTokenRequest,
   GenerateTokenResponse,
@@ -37,19 +38,65 @@ export class ClientService {
     await syncClientSessionToken(this.authenticatedClient);
   }
 
-  // Get all clients for the authenticated user
-  async getClients(): Promise<GetClientsResponse> {
+  private async getAllClientPages(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<GetClientsResponse> {
     await this.ensureAuthenticated();
     const response = await this.authenticatedClient.get<
       GetClientsResponse | ApiErrorResponse
-    >('/users/clients');
+    >(url, signal ? { signal } : undefined);
     const data = response.data;
 
     if ('success' in data && !data.success) {
       throw new Error(data.message || 'Failed to get clients');
     }
 
-    return data as GetClientsResponse;
+    const firstPage = data as GetClientsResponse;
+    const clients = [...firstPage.clients];
+    const pageSize = firstPage.meta.limit;
+    let nextSkip = firstPage.meta.skip + pageSize;
+
+    while (pageSize > 0 && nextSkip < firstPage.meta.total) {
+      const separator = url.includes('?') ? '&' : '?';
+      const pageResponse = await this.authenticatedClient.get<
+        GetClientsResponse | ApiErrorResponse
+      >(
+        `${url}${separator}skip=${nextSkip}&limit=${pageSize}`,
+        signal ? { signal } : undefined
+      );
+      const pageData = pageResponse.data;
+
+      if ('success' in pageData && !pageData.success) {
+        throw new Error(pageData.message || 'Failed to get clients');
+      }
+
+      const page = pageData as GetClientsResponse;
+      if (page.clients.length === 0 || page.meta.skip !== nextSkip) break;
+
+      clients.push(...page.clients);
+      const followingSkip = page.meta.skip + page.meta.limit;
+      if (followingSkip <= nextSkip) break;
+      nextSkip = followingSkip;
+    }
+
+    return {
+      ...firstPage,
+      clients,
+      meta: {
+        ...firstPage.meta,
+        skip: 0,
+        limit: clients.length,
+        page: 1,
+        pages: 1,
+      },
+    };
+  }
+
+  // The admin table uses client-side filtering and pagination, so load every
+  // page advertised by the API instead of presenting only the default page.
+  async getClients(): Promise<GetClientsResponse> {
+    return this.getAllClientPages('/users/clients');
   }
 
   // Get clients for a specific user
@@ -57,17 +104,10 @@ export class ClientService {
     userId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<GetClientsResponse> {
-    await this.ensureAuthenticated();
-    const response = await this.authenticatedClient.get<
-      GetClientsResponse | ApiErrorResponse
-    >(`/users/clients?user_id=${userId}`, { signal: options.signal });
-    const data = response.data;
-
-    if ('success' in data && !data.success) {
-      throw new Error(data.message || 'Failed to get clients for user');
-    }
-
-    return data as GetClientsResponse;
+    return this.getAllClientPages(
+      `/users/clients?user_id=${encodeURIComponent(userId)}`,
+      options.signal
+    );
   }
 
   // Create a new client
@@ -179,6 +219,30 @@ export class ClientService {
     }
 
     return data as ActivateClientResponse;
+  }
+
+  async declineClientActivation(
+    clientId: string,
+    reason?: string
+  ): Promise<DeclineClientActivationResponse> {
+    const normalizedReason = reason?.trim();
+    if (normalizedReason && normalizedReason.length > 500) {
+      throw new Error('Decline reason must be 500 characters or fewer');
+    }
+
+    await this.ensureAuthenticated();
+    const response = await this.authenticatedClient.post<
+      DeclineClientActivationResponse | ApiErrorResponse
+    >(`/users/clients/decline-activation/${encodeURIComponent(clientId)}`, {
+      ...(normalizedReason ? { reason: normalizedReason } : {}),
+    });
+    const data = response.data;
+
+    if ('success' in data && !data.success) {
+      throw new Error(data.message || 'Failed to decline client activation');
+    }
+
+    return data as DeclineClientActivationResponse;
   }
 
   // Request client activation

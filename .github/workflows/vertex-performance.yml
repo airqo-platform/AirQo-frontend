@@ -5,7 +5,7 @@ on:
     branches: [ staging, main ]
     paths:
       - 'src/vertex/**'
-  pull_request_target:
+  pull_request:
     branches: [ staging, main ]
     paths:
       - 'src/vertex/**'
@@ -22,13 +22,12 @@ jobs:
     defaults:
       run:
         working-directory: ./src/vertex
+    env:
+      NEXT_PUBLIC_API_URL: https://staging-vertex.airqo.net/api/v2/
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-           repository: ${{ github.event_name == 'push' && github.repository || github.event.pull_request.head.repo.full_name }}
-           ref: ${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.ref }}       
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -39,19 +38,6 @@ jobs:
 
       - name: Install Dependencies
         run: npm ci
-
-      - name: Login to Azure
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Pull secrets from Key Vault
-        run: |
-          az keyvault secret show \
-            --vault-name airqo-kv-staging \
-            --name sta-env-vertex \
-            --query value -o tsv > secrets.json
-          jq -r 'to_entries | .[] | "\(.key)=\(.value|tojson)"' secrets.json > .env        
 
       - name: Build Application
         run: npm run build

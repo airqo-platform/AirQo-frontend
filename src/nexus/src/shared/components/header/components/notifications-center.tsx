@@ -252,7 +252,10 @@ const NotificationRow = ({
                   </>
                 )}
                 {notification.priority === 'high' && (
-                  <span className="rounded-full bg-red-50 px-2.5 py-1 font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400">
+                  <span
+                    title="Marked high priority by the notification service"
+                    className="rounded-full bg-red-50 px-2.5 py-1 font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400"
+                  >
                     High priority
                   </span>
                 )}

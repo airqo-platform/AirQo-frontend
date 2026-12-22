@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createPortal } from "react-dom"
 import { AqArrowLeft, AqArrowRight, AqXClose } from "@airqo/icons-react"
 import { Button } from "@/components/ui/button"
@@ -55,7 +55,18 @@ export function ProductTour({ steps, title, onClose }: Readonly<ProductTourProps
   )
   const nextButtonRef = useRef<HTMLButtonElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
+  // Where the press behind a click began and where it was let go. The click's own target can't tell:
+  // a press that starts on the card and ends off it (or the reverse) clicks the overlay, which holds both.
+  const pressStartedOffCardRef = useRef(false)
+  const pressEndedOffCardRef = useRef(false)
   const currentStep = steps[index]
+
+  const isOffCard = (target: EventTarget | null) =>
+    !(target instanceof Node && cardRef.current?.contains(target))
+
+  // What's under the pointer where it was let go. A touch sends its events to where it started.
+  const releasedOn = (event: ReactPointerEvent) =>
+    document.elementFromPoint?.(event.clientX, event.clientY) ?? event.target
 
   useEffect(() => {
     setMounted(true)
@@ -145,7 +156,24 @@ export function ProductTour({ steps, title, onClose }: Readonly<ProductTourProps
   if (!currentStep || !mounted) return null
 
   return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: TOUR_Z_INDEX }} data-testid="product-tour">
+    // A click anywhere off the card closes the tour, like the close button. The page underneath
+    // doesn't get the click.
+    <div
+      className="fixed inset-0"
+      style={{ zIndex: TOUR_Z_INDEX }}
+      data-testid="product-tour"
+      onPointerDown={(event) => {
+        pressStartedOffCardRef.current = isOffCard(event.target)
+      }}
+      onPointerUp={(event) => {
+        pressEndedOffCardRef.current = isOffCard(releasedOn(event))
+      }}
+      onClick={(event) => {
+        if (pressStartedOffCardRef.current && pressEndedOffCardRef.current && isOffCard(event.target)) {
+          onClose("dismissed", stepsViewed())
+        }
+      }}
+    >
       {targetRect ? (
         <div
           aria-hidden="true"
