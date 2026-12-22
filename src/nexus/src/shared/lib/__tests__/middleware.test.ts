@@ -54,13 +54,16 @@ describe('page auth middleware', () => {
   });
 
   it('redirects to sign-in with the original destination', async () => {
-    const originalUrl = 'https://nexus.airqo.net/user/home?view=map';
+    const originalUrl =
+      'https://nexus.airqo.net/system/clients?request_id=client-123';
     const response = await middleware(new NextRequest(originalUrl));
 
     expect(response.status).toBe(307);
     const location = new URL(response.headers.get('location')!);
     expect(location.pathname).toBe('/user/login');
-    expect(location.searchParams.get('callbackUrl')).toBe(originalUrl);
+    expect(location.searchParams.get('callbackUrl')).toBe(
+      '/system/clients?request_id=client-123'
+    );
   });
 
   it('keeps protected routes behind the server-side redirect during OAuth', async () => {

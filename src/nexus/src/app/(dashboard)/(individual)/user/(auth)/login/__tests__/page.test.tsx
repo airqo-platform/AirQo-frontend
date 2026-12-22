@@ -11,6 +11,9 @@ import { consumePendingRegistrationEmail } from '@/shared/lib/registration-hando
 import { signIn } from 'next-auth/react';
 import { waitForNextAuthSession } from '@/shared/lib/wait-for-next-auth-session';
 import { redirectWithReload } from '@/shared/lib/auth-redirect';
+import { CROSS_TAB_LOGIN_KEY } from '@/shared/hooks/useLogout';
+import { toast } from '@/shared/components/ui';
+import type { Session } from 'next-auth';
 
 const mockCheckEmail = jest.fn();
 const mockRouterPush = jest.fn();
@@ -143,6 +146,8 @@ describe('individual login email check', () => {
     jest.mocked(signIn).mockReset();
     jest.mocked(waitForNextAuthSession).mockReset();
     jest.mocked(redirectWithReload).mockReset();
+    jest.mocked(toast.error).mockReset();
+    jest.mocked(toast.success).mockReset();
     window.sessionStorage.clear();
   });
 
@@ -228,6 +233,59 @@ describe('individual login email check', () => {
       );
       expect(redirectWithReload).toHaveBeenCalledWith('/user/home');
     });
+  });
+
+  it('stops the session wait and ignores its result after the login page unmounts', async () => {
+    mockCheckEmail.mockResolvedValue({
+      exists: true,
+      authMethods: { password: true },
+    });
+    jest.mocked(signIn).mockResolvedValue({
+      error: null,
+      status: 200,
+      ok: true,
+      url: '/user/home',
+    });
+
+    let canContinue: (() => boolean) | undefined;
+    let resolveSession: (session: Session | null) => void = () => undefined;
+    jest.mocked(waitForNextAuthSession).mockImplementation(shouldContinue => {
+      canContinue = shouldContinue;
+      return new Promise<Session | null>(resolve => {
+        resolveSession = resolve;
+      });
+    });
+
+    localStorage.removeItem(CROSS_TAB_LOGIN_KEY);
+    const { unmount } = render(<LoginPage />);
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: 'person@example.com' },
+    });
+    fireEvent.submit(screen.getByLabelText(/email address/i).closest('form')!);
+
+    const passwordInput = await screen.findByLabelText(/^password$/i);
+    fireEvent.change(passwordInput, { target: { value: 'strong-password' } });
+    fireEvent.submit(passwordInput.closest('form')!);
+
+    await waitFor(() => {
+      expect(waitForNextAuthSession).toHaveBeenCalled();
+    });
+    expect(canContinue?.()).toBe(true);
+
+    unmount();
+    expect(canContinue?.()).toBe(false);
+
+    await act(async () => {
+      resolveSession({
+        user: { email: 'person@example.com' },
+        accessToken: 'access-token',
+        expires: new Date(Date.now() + 60_000).toISOString(),
+      });
+    });
+
+    expect(redirectWithReload).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(localStorage.getItem(CROSS_TAB_LOGIN_KEY)).toBeNull();
   });
 
   it('ignores an email-check result when the email changes while it is pending', async () => {
