@@ -9,7 +9,7 @@ Our logic is based on two independent boolean fields from the API:
 ### 1. rawOnlineStatus (Raw Data)
 
 - **What it means:** Is the device sending raw, unprocessed data to the cloud?
-- **Values:** Transmitting (true) / Not Transmitting (false)
+- **Values:** Sending (true) / Not sending (false)
 
 ### 2. isOnline (Calibrated Data)
 
@@ -20,14 +20,18 @@ These fields are independent. For example, a device can be transmitting raw data
 
 ## Status Definitions
 
-The combination of these two fields determines the device's primary status:
+The combination of these two fields determines the device's primary status. Each device has exactly one status, so the four counts add up to the total:
 
-| Status | Color | rawOnlineStatus (Raw Data) | isOnline (Calibrated Data) | Logic Summary |
-|--------|-------|----------------------------|----------------------------|---------------|
-| **Operational** | Green | true (Transmitting) | true (Data Ready) | Device transmitting • Data ready for use. |
-| **Transmitting** | Blue | true (Transmitting) | false (Processing) | Receiving data • Processing calibration |
-| **Data Available** | Yellow | false (Not Transmitting) | true (Data Ready) | Using recent data • Not currently transmitting. |
-| **Not Transmitting** | Gray | false (Not Transmitting) | false (Processing) | No recent data from the device. |
+| Status | Color | rawOnlineStatus (Raw Data) | isOnline (Calibrated Data) | Name in the API and `?status=` filters | Meaning |
+|--------|-------|----------------------------|----------------------------|----------------------------------------|---------|
+| **Live** | Green | true (Sending) | true (Data Ready) | `operational` | Sending readings, and recent data is ready to use. |
+| **Awaiting calibration** | Blue | true (Sending) | false (Processing) | `transmitting` | Sending readings, but recent calibrated data isn't ready yet. |
+| **Recently offline** | Yellow | false (Not sending) | true (Data Ready) | `data_available` | Stopped sending readings in the last few hours. The latest data can still be used. |
+| **Offline** | Gray | false (Not sending) | false (No Data) | `not_transmitting` | Not sending readings, and there is no recent data. |
+
+The Sites page is the exception on filter names: its URLs use hyphens (`data-available`, `not-transmitting`).
+
+Until December 2026 these statuses were labelled Operational, Transmitting, Data Available and Not Transmitting. "Transmitting" and "Data Available" read as if they included the Operational devices, which they never did.
 
 ## Special Case: Invalid Date
 

@@ -63,13 +63,13 @@ describe("status utilities", () => {
       });
     });
 
-    it("returns operational for online entities and not transmitting otherwise", () => {
+    it("returns live for online entities and offline otherwise", () => {
       expect(getSimpleStatus(true)).toMatchObject({
-        label: "Operational",
+        label: "Live",
         color: "green",
       });
       expect(getSimpleStatus(false)).toMatchObject({
-        label: "Not Transmitting",
+        label: "Offline",
         color: "gray",
       });
     });
@@ -90,53 +90,58 @@ describe("status utilities", () => {
       });
     });
 
-    it("returns operational when raw and calibrated data are online", () => {
+    it("returns live when raw and calibrated data are online", () => {
       expect(getDeviceStatus(true, true)).toMatchObject({
-        label: "Operational",
+        label: "Live",
         color: "green",
       });
     });
 
-    it("returns transmitting when raw data is online but calibrated data is offline", () => {
+    it("returns awaiting calibration when raw data is online but calibrated data is offline", () => {
       expect(getDeviceStatus(false, true)).toMatchObject({
-        label: "Transmitting",
+        label: "Awaiting calibration",
         color: "blue",
       });
     });
 
-    it("returns data available when raw data is offline but calibrated data is online", () => {
+    it("returns recently offline when raw data is offline but calibrated data is online", () => {
       expect(getDeviceStatus(true, false)).toMatchObject({
-        label: "Data Available",
+        label: "Recently offline",
         color: "yellow",
       });
     });
 
-    it("returns not transmitting for offline or unknown raw status", () => {
+    it("returns offline for offline or unknown raw status", () => {
       expect(getDeviceStatus(false, false)).toMatchObject({
-        label: "Not Transmitting",
+        label: "Offline",
         color: "gray",
       });
       expect(getDeviceStatus(false, undefined)).toMatchObject({
-        label: "Not Transmitting",
+        label: "Offline",
         color: "gray",
       });
     });
   });
 
   describe("getStatusExplanation", () => {
-    it("returns detailed explanations for each status label", () => {
-      expect(getStatusExplanation("Operational")).toContain("Operational:");
-      expect(getStatusExplanation("Transmitting")).toContain("Transmitting:");
-      expect(getStatusExplanation("Data Available")).toContain("Data Available:");
-      expect(getStatusExplanation("Not Transmitting")).toContain(
-        "not sending new raw data"
-      );
+    it("explains each status label", () => {
+      expect(getStatusExplanation("Live")).toContain("Sending readings now");
+      expect(getStatusExplanation("Awaiting calibration")).toContain("calibrated data isn't ready");
+      expect(getStatusExplanation("Recently offline")).toContain("Stopped sending readings");
+      expect(getStatusExplanation("Offline")).toContain("Not sending readings");
       expect(getStatusExplanation("Invalid Date")).toContain("not valid");
+    });
+
+    it("keeps API field names out of the explanations", () => {
+      const labels = ["Live", "Awaiting calibration", "Recently offline", "Offline"] as const;
+      labels.forEach((label) => {
+        expect(getStatusExplanation(label)).not.toMatch(/rawOnlineStatus|isOnline/);
+      });
     });
 
     it("returns future and invalid date explanations when date checks fail", () => {
       expect(
-        getStatusExplanation("Operational", {
+        getStatusExplanation("Live", {
           message: "JUN 28 2026, 12:06 PM",
           isError: true,
           errorType: "future",
@@ -144,7 +149,7 @@ describe("status utilities", () => {
       ).toContain("invalid future date");
 
       expect(
-        getStatusExplanation("Operational", {
+        getStatusExplanation("Live", {
           message: "Invalid date",
           isError: true,
           errorType: "invalid",

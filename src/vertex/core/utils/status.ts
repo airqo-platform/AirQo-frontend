@@ -12,10 +12,10 @@ import React from "react";
   Shared Types
 */
 export type StatusLabelStrings =
-  | "Operational"
-  | "Transmitting"
-  | "Data Available"
-  | "Not Transmitting"
+  | "Live"
+  | "Awaiting calibration"
+  | "Recently offline"
+  | "Offline"
   | "Invalid Date";
 
 export type StatusColor = "green" | "blue" | "yellow" | "gray" | "red" | "purple";
@@ -106,10 +106,10 @@ export const getSimpleStatus = (
     };
   }
 
-  // 2. Operational if online
+  // 2. Live if online
   if (isOnline) {
     return {
-      label: "Operational",
+      label: "Live",
       color: "green",
       icon: CheckCircle,
       description: "Online and reporting data",
@@ -118,7 +118,7 @@ export const getSimpleStatus = (
 
   // 3. Default / Offline
   return {
-    label: "Not Transmitting",
+    label: "Offline",
     color: "gray",
     icon: XCircle,
     description: "No recent data",
@@ -126,7 +126,11 @@ export const getSimpleStatus = (
 };
 
 /**
- * Determines the full status for a Device including "Transmitting" and "Data Available" states.
+ * Determines the full status for a Device or Site.
+ *
+ * The four statuses never overlap: each device is in exactly one of them. The
+ * API still calls them operational, transmitting, data_available and
+ * not_transmitting, in that order.
  */
 export const getDeviceStatus = (
   isOnline: boolean,
@@ -146,47 +150,48 @@ export const getDeviceStatus = (
     };
   }
 
-  // 2. Operational: Transmitting and Online
+  // 2. Live: sending raw data, and calibrated data is recent
   if (rawOnlineStatus === true && isOnline) {
     return {
-      label: "Operational",
+      label: "Live",
       color: "green",
       icon: CheckCircle,
-      description: "Device transmitting • Data ready for use",
+      description: "Sending readings • Data ready to use",
     };
   }
 
-  // 3. Transmitting: Transmitting but Offline (calibration/processing)
+  // 3. Awaiting calibration: sending raw data, but no recent calibrated data
   if (rawOnlineStatus === true && !isOnline) {
     return {
-      label: "Transmitting",
+      label: "Awaiting calibration",
       color: "blue",
       icon: Upload,
-      description: "Receiving data • Processing calibration...",
+      description: "Sending readings • Calibrated data not ready yet",
     };
   }
 
-  // 4. Data Available: Not Transmitting but Online (using recent calibrated data)
+  // 4. Recently offline: raw data stopped, but calibrated data is still recent
   if (rawOnlineStatus === false && isOnline) {
     return {
-      label: "Data Available",
+      label: "Recently offline",
       color: "yellow",
       icon: Database,
-      description: "Using recent data • Not currently transmitting",
+      description: "Stopped sending readings • Recent data still usable",
     };
   }
 
-  // 5. Default: Not Transmitting (Offline)
+  // 5. Default: Offline
   return {
-    label: "Not Transmitting",
+    label: "Offline",
     color: "gray",
     icon: XCircle,
-    description: "No recent data from device",
+    description: "Not sending readings • No recent data",
   };
 };
 
 /**
- * Returns a detailed explanation of the status for tooltips.
+ * Returns a plain-language explanation of the status for tooltips. Used for
+ * devices and sites, and read by people who don't know the API's field names.
  */
 export const getStatusExplanation = (
   statusLabel: StatusLabelStrings,
@@ -199,14 +204,14 @@ export const getStatusExplanation = (
   }
 
   switch (statusLabel) {
-    case "Operational":
-      return `Operational: The device is marked as transmitting (rawOnlineStatus: true) and its processed, calibrated data is also ready (isOnline: true).`;
-    case "Transmitting":
-      return `Transmitting: The device is sending new raw data (rawOnlineStatus: true), but the final calibrated data is still processing (isOnline: false). This is normal during data processing cycles.`;
-    case "Data Available":
-      return `Data Available: The device is not currently sending new raw data (rawOnlineStatus: false), but recently calibrated data (isOnline: true) is still available for use.`;
-    case "Not Transmitting":
-      return "Not Transmitting: The device is not sending new raw data, and no recent calibrated data is available. The device appears to be offline.";
+    case "Live":
+      return "Sending readings now, and recent data is ready to use.";
+    case "Awaiting calibration":
+      return "Sending readings now, but recent calibrated data isn't ready yet.";
+    case "Recently offline":
+      return "Stopped sending readings in the last few hours. The latest data can still be used.";
+    case "Offline":
+      return "Not sending readings, and there is no recent data.";
     case "Invalid Date":
       return "Invalid Date: The device is reporting a date timestamp that is not valid.";
     default:

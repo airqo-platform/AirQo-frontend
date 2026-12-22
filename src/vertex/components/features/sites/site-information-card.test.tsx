@@ -45,14 +45,14 @@ describe("SiteInformationCard", () => {
     expect(screen.getByText("site-1")).toBeInTheDocument();
     expect(screen.getByText("1190 m")).toBeInTheDocument();
     expect(screen.getByText("12.35 m")).toBeInTheDocument();
-    expect(screen.getByText("Operational")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
   });
 
   it("shows N/A for missing optional fields", () => {
     render(<SiteInformationCard site={{ _id: "site-2" }} />);
 
     expect(screen.getAllByText("N/A").length).toBeGreaterThan(0);
-    expect(screen.getByText("Not Transmitting")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
   it("hides the Edit button when onEdit isn't provided", () => {

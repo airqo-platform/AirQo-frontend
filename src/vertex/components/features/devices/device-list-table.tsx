@@ -251,7 +251,7 @@ export default function DevicesTable({
                   params.set("status", "operational");
                   router.push(`?${params.toString()}`);
                 }} className={`justify-between ${status === 'operational' ? 'font-medium bg-accent' : ''}`}>
-                  Operational
+                  Live
                   {status === 'operational' && <Check className="w-4 h-4 text-blue-600" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => {
@@ -259,7 +259,7 @@ export default function DevicesTable({
                   params.set("status", "transmitting");
                   router.push(`?${params.toString()}`);
                 }} className={`justify-between ${status === 'transmitting' ? 'font-medium bg-accent' : ''}`}>
-                  Transmitting
+                  Awaiting calibration
                   {status === 'transmitting' && <Check className="w-4 h-4 text-blue-600" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => {
@@ -267,7 +267,7 @@ export default function DevicesTable({
                   params.set("status", "not_transmitting");
                   router.push(`?${params.toString()}`);
                 }} className={`justify-between ${status === 'not_transmitting' ? 'font-medium bg-accent' : ''}`}>
-                  Not Transmitting
+                  Offline
                   {status === 'not_transmitting' && <Check className="w-4 h-4 text-blue-600" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => {
@@ -275,7 +275,7 @@ export default function DevicesTable({
                   params.set("status", "data_available");
                   router.push(`?${params.toString()}`);
                 }} className={`justify-between ${status === 'data_available' ? 'font-medium bg-accent' : ''}`}>
-                  Data Available
+                  Recently offline
                   {status === 'data_available' && <Check className="w-4 h-4 text-blue-600" />}
                 </DropdownMenuItem>
               </DropdownMenuContent>

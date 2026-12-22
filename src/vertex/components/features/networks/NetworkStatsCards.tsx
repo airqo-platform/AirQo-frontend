@@ -77,10 +77,11 @@ export const NetworkStatsCards = ({ networkName }: NetworkStatsCardsProps) => {
                 />
 
                 <StatCard
-                    title="Operational"
+                    title="Live"
                     value={metrics.operational}
+                    total={metrics.total}
                     icon={<AqMonitor className="w-5 h-5" />}
-                    description={getStatusExplanation("Operational")}
+                    description={getStatusExplanation("Live")}
                     isLoading={isLoading}
                     onClick={() => handleFilter('operational')}
                     variant="success"
@@ -89,10 +90,11 @@ export const NetworkStatsCards = ({ networkName }: NetworkStatsCardsProps) => {
                 />
 
                 <StatCard
-                    title="Transmitting"
+                    title="Awaiting calibration"
                     value={metrics.transmitting ?? "N/A"}
+                    total={metrics.total}
                     icon={<AqMonitor className="w-5 h-5" />}
-                    description={getStatusExplanation("Transmitting")}
+                    description={getStatusExplanation("Awaiting calibration")}
                     isLoading={isLoading}
                     onClick={() => handleFilter('transmitting')}
                     variant="info"
@@ -101,10 +103,11 @@ export const NetworkStatsCards = ({ networkName }: NetworkStatsCardsProps) => {
                 />
 
                 <StatCard
-                    title="Not Transmitting"
+                    title="Offline"
                     value={metrics.notTransmitting}
+                    total={metrics.total}
                     icon={<AqWifiOff className="w-5 h-5" />}
-                    description={getStatusExplanation("Not Transmitting")}
+                    description={getStatusExplanation("Offline")}
                     isLoading={isLoading}
                     onClick={() => handleFilter('not_transmitting')}
                     variant="default"
@@ -113,10 +116,11 @@ export const NetworkStatsCards = ({ networkName }: NetworkStatsCardsProps) => {
                 />
 
                 <StatCard
-                    title="Data Available"
+                    title="Recently offline"
                     value={metrics.dataAvailable}
+                    total={metrics.total}
                     icon={<AqData className="w-5 h-5" />}
-                    description={getStatusExplanation("Data Available")}
+                    description={getStatusExplanation("Recently offline")}
                     isLoading={isLoading}
                     onClick={() => handleFilter('data_available')}
                     variant="warning"

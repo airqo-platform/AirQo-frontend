@@ -63,8 +63,8 @@ describe("ClientPaginatedSitesTable", () => {
     expect(screen.getAllByText("uganda")).toHaveLength(2);
     expect(screen.getByText("kampala")).toBeInTheDocument();
     expect(screen.getByText("wakiso")).toBeInTheDocument();
-    expect(screen.getByText("Operational")).toBeInTheDocument();
-    expect(screen.getByText("Not Transmitting")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
   it("navigates to the site detail page when a row is clicked", async () => {
